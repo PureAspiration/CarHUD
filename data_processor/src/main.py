@@ -587,6 +587,7 @@ def gps_read_loop(gps_serial):
                 gps_data['failed_attempts'] = 0
             elif (time.time() - gps_data['last_response']) >= 5:
                 gps_data['module_connected'] = False
+                gps_data['num_sats'] = 0
 
             if gps_serial.in_waiting >= 512:
                 logging.warning(f"GPS buffer overflow protection triggered ({gps_serial.in_waiting})")
@@ -607,6 +608,7 @@ def gps_read_loop(gps_serial):
             logging.error(f"{exception} occurred in GPS read loop:")
             traceback.print_exc()
             gps_data['module_connected'] = False
+            gps_data['num_sats'] = 0
             gps_data['gps_signal'] = False
         # time.sleep(0.01)
 
@@ -631,6 +633,7 @@ def gps_reader():
             gps_data['failed_attempts'] += 1
             if gps_data['failed_attempts'] >= 5:
                 gps_data['module_connected'] = False
+                gps_data['num_sats'] = 0
                 gps_data['gps_signal'] = False
             time.sleep(1)
 
@@ -638,6 +641,7 @@ def gps_reader():
             logging.error(f"{exception} while trying to initialize GPS serial connection:")
             traceback.print_exc()
             gps_data['module_connected'] = False
+            gps_data['num_sats'] = 0
             gps_data['gps_signal'] = False
             time.sleep(3)
 
