@@ -824,7 +824,7 @@ Apostrophes are stripped and macrons (ā, ē, ī, ō, ū) are replaced with plai
 3. Keep zones that are currently in effect, preferring ones whose speed-limit date range is active, then zones that are merely in effect, and finally any zone if none match.
 4. If several remain, split them into **small** and **large** by area (large areas are capped at 1,000,000 so huge polygons do not skew the range). Small zones win, since they are more specific.
 5. Within a size group, prefer **Temporary, then Seasonal, then Variable, then Permanent**.
-6. For **variable** school zones, the lower limit applies on weekdays between 08:30 to 09:15 and 14:30 to 15:30. The zone reason is shown as "School Zone".
+6. For **variable** school zones, the lower limit applies on weekdays between 08:30 to 09:15 and 14:30 to 15:30. The zone reason is shown as "School Zone", or "School Zone (Active)" while the lower limit applies.
 
 If no zone is found, the limit and zone details are cleared: the SBC sends `LIM:-1`, and the display shows "No Location Data" with a limit of 100 km/h.
 

@@ -209,7 +209,8 @@ class SpeedZoneData:
             # If var_speeds is None, then use normal speed limit
 
         if speed_zone_reason == "The presence of a school":
-            zone_properties['zoneReason'] = "School Zone"
+            active = speed_limit_info['limit_reduced_reason'] == "due to school start/end"
+            zone_properties['zoneReason'] = "School Zone (Active)" if active else "School Zone"
 
         speed_limit_info['limit'] = speed_limit
         return speed_limit_info
