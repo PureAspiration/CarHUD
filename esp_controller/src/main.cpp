@@ -1050,6 +1050,9 @@ bool isValidNumber(String str) {
 }
 
 
+void saveData(String key, String value);
+
+
 void parseData(String packet) {
     lastDataTime = millis();
 
