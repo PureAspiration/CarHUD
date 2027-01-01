@@ -144,8 +144,8 @@ Colours follow the Airbus convention: **red** is a critical fault, **amber** a c
 
 | Component | Role | Notes |
 |---|---|---|
-| **Raspberry Pi Zero 2 W** | Runs `data_processor` (current build) | Uses `main rasp pi.py` with one shared UART, `/dev/ttyS0` |
-| Orange Pi Zero 2W | Original target board | Uses `main.py` with separate UARTs: `/dev/ttyS3` (GPS) and `/dev/ttyS5` (ESP32) |
+| **Raspberry Pi Zero 2 W** | Runs `data_processor` (current build) | `main.py` detects it and uses one shared UART, `/dev/ttyS0` |
+| Orange Pi Zero 2W | Original target board | `main.py` uses separate UARTs: `/dev/ttyS3` (GPS) and `/dev/ttyS5` (ESP32) |
 | u-blox **NEO-8M** GPS module | Position, time, GPS speed | Dev board with a **modified backup battery** (see [Backup battery modification](#backup-battery-modification)). Docs and config in `hardware/neo8m/`; 5 Hz, automotive mode, 115200 baud |
 | **ELM327** Bluetooth OBD-II adapter | Car data | Bound to `/dev/rfcomm0`. On the adapter used, the serial profile is on **RFCOMM channel 2** (see [Bluetooth](#44-bluetooth-obd-adapter)) |
 | **ESP32-C3 Super Mini** | Display controller | Arduino framework via PlatformIO (`esp32-c3-devkitm-1` board profile) |
@@ -266,8 +266,7 @@ CarHUD/
 ├── data_processor/               # Runs on the Linux SBC
 │   ├── requirements.txt
 │   └── src/
-│       ├── main.py               # Main program (Orange Pi: separate GPS and ESP32 UARTs)
-│       ├── main rasp pi.py       # Raspberry Pi Zero 2 W variant (one shared UART)
+│       ├── main.py               # Main program (detects Raspberry Pi or Orange Pi)
 │       ├── haversine.py          # Great-circle distance helpers
 │       ├── speedcams.py          # Speed camera lookup by radius
 │       ├── speedzones.py         # Speed zone lookup, selection and limit logic
@@ -407,12 +406,12 @@ Use Raspberry Pi OS Lite (Python 3.11 or newer is required for NumPy 2.3), with 
 
 #### 4.1 Copy the files
 
-The Pi runs from a flat folder, `~/CarHUD`, because the program loads `grid/` and the camera file by relative path. The Pi build of the program is copied across and renamed to `main.py`. Run these from the repository root on your computer:
+The Pi runs from a flat folder, `~/CarHUD`, because the program loads `grid/` and the camera file by relative path. Run these from the repository root on your computer:
 
 ```bash
 ssh <user>@<hostname>.local "mkdir -p ~/CarHUD"
 
-scp "data_processor/src/main rasp pi.py"           <user>@<hostname>.local:~/CarHUD/main.py
+scp data_processor/src/main.py                     <user>@<hostname>.local:~/CarHUD/
 scp data_processor/src/speedcams.py                <user>@<hostname>.local:~/CarHUD/
 scp data_processor/src/speedzones.py               <user>@<hostname>.local:~/CarHUD/
 scp data_processor/src/haversine.py                <user>@<hostname>.local:~/CarHUD/
@@ -653,7 +652,7 @@ Open u-center, connect the NEO-8M and apply the settings from `hardware/neo8m/Ne
 
 ### 6. Running on an Orange Pi (original build)
 
-Use `main.py` as-is. Adjust `gps_port` (`/dev/ttyS3`) and `esp32_port` (`/dev/ttyS5`) to match your wiring and run it from `data_processor/src`:
+Use the same `main.py`. Any board whose `/proc/device-tree/model` does not contain `Raspberry Pi` gets the Orange Pi ports, `/dev/ttyS3` (GPS) and `/dev/ttyS5` (ESP32). To match different wiring, change the ports in the board detection block near the top of the file. Run it from `data_processor/src`:
 
 ```bash
 cd data_processor/src
@@ -712,13 +711,12 @@ At runtime only `description`, `street`, `suburb` and `location` are used for di
 
 ## Configuration reference
 
-All tunables are constants near the top of the Python files (`main.py` and `main rasp pi.py` share the same names).
+All tunables are constants near the top of `main.py`. The serial ports are picked at start-up from the board model, and the choice is logged.
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `gps_port` / `gps_baud_rate` | `/dev/ttyS3` / 115200 | GPS serial link (`main.py`) |
-| `esp32_port` / `esp32_baud_rate` | `/dev/ttyS5` / 115200 | ESP32 serial link (`main.py`) |
-| `shared_port` / `shared_baud_rate` | `/dev/ttyS0` / 115200 | Shared GPS and ESP32 UART (`main rasp pi.py`) |
+| `gps_port` / `gps_baud_rate` | Pi `/dev/ttyS0`, other `/dev/ttyS3` / 115200 | GPS serial link |
+| `esp32_port` / `esp32_baud_rate` | Pi `/dev/ttyS0`, other `/dev/ttyS5` / 115200 | ESP32 serial link. If it equals `gps_port`, both share one UART at the GPS baud rate |
 | `obd_port` / `obd_baud_rate` | `/dev/rfcomm0` / 9600 | OBD Bluetooth serial |
 | `initial_speed_source` | `"C"` | Starting speed source |
 | `local_timezone` | `Pacific/Auckland` | Used for time display and time-based zone rules (currently hard-coded) |

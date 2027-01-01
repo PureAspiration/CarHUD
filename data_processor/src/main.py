@@ -11,7 +11,7 @@ from collections import deque
 from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime, timezone, date as dt_date, time as dt_time
 from typing import TYPE_CHECKING
-from typing import Union, Dict, Any
+from typing import Union, Dict, Any, Optional
 
 if TYPE_CHECKING:
     import obd
@@ -30,15 +30,39 @@ from speedzones import SpeedZoneData
 
 # from luma.core.render import canvas
 
+
+# Board detection, decides which serial ports are used
+def read_board_model() -> str:
+    try:
+        with open("/proc/device-tree/model", encoding="utf-8") as model_file:
+            return model_file.read().rstrip("\x00\n")
+    except OSError:
+        return "unknown"
+
+
+board_model = read_board_model()
+if "Raspberry Pi" in board_model:
+    # GPS in and ESP32 out on the same physical UART
+    gps_port = "/dev/ttyS0"
+    esp32_port = "/dev/ttyS0"
+else:
+    # Orange Pi (original build), also used for PC testing
+    gps_port = "/dev/ttyS3"
+    esp32_port = "/dev/ttyS5"
+shared_uart = gps_port == esp32_port
+
 # GPS Serial connection
-gps_port = "/dev/ttyS3"
 gps_baud_rate = 115200
 gps_timeout = 5
 
-# ESP32 Serial connection
-esp32_port = "/dev/ttyS5"
+# ESP32 Serial connection (baud rate and timeout unused on a shared UART)
 esp32_baud_rate = 115200
 esp32_timeout = 1
+
+# On a shared UART the GPS reader opens the port and hands it to the ESP32 sender
+shared_serial: Optional[serial.Serial] = None
+shared_serial_lock = threading.Lock()
+shared_serial_ready = threading.Event()
 
 # OBD Serial connection
 obd_port = "/dev/rfcomm0"
@@ -571,6 +595,7 @@ def gps_read_loop(gps_serial):
             logging.debug(f"GPS Port exists?: {os.path.exists(gps_port)}")
             logging.warning(f"Serial error: {e} occurred, reconnecting...")
             gps_data['failed_attempts'] += 1
+            shared_serial_ready.clear()
             time.sleep(1)
             gps_serial.close()
             break  # Break inner loop to reinitialize the serial connection
@@ -583,12 +608,17 @@ def gps_read_loop(gps_serial):
 
 
 def gps_reader():
+    global shared_serial
     while not gps_stop_event.is_set():
         try:
+            shared_serial_ready.clear()
             gps_serial = serial.Serial(gps_port, baudrate=gps_baud_rate, timeout=gps_timeout, rtscts=False, dsrdtr=False)
             gps_serial.flush()
             gps_serial.reset_input_buffer()
             gps_serial.reset_output_buffer()
+            with shared_serial_lock:
+                shared_serial = gps_serial
+            shared_serial_ready.set()
             logging.debug("GPS Serial started")
             gps_read_loop(gps_serial)
 
@@ -866,61 +896,73 @@ def remove_macrons(text):
 
 
 def esp32_data_sender():
+    esp32_serial = None  # only used when the ESP32 has its own UART
     while True:
+        if shared_uart and not shared_serial_ready.wait(timeout=2):
+            continue  # shared port not ready yet, keep checking
+
         try:
-            esp32_serial = serial.Serial(esp32_port, esp32_baud_rate, timeout=esp32_timeout)
+            if not shared_uart and esp32_serial is None:
+                esp32_serial = serial.Serial(esp32_port, esp32_baud_rate, timeout=esp32_timeout)
 
-            while True:
-                speed_cam_str = "{"
-                if speed_cams_info['relevant_speed_cam'] is not None:
-                    for k in ["description", "street", "suburb", "location"]:
-                        speed_cam_str += f"{k}={speed_cams_info['relevant_speed_cam']['properties'][k]};"
-                    speed_cam_str += f"distance={speed_cams_info['relevant_speed_cam']['distance']}"
-                speed_cam_str += "}"
+            speed_cam_str = "{"
+            if speed_cams_info['relevant_speed_cam'] is not None:
+                for k in ["description", "street", "suburb", "location"]:
+                    speed_cam_str += f"{k}={speed_cams_info['relevant_speed_cam']['properties'][k]};"
+                speed_cam_str += f"distance={speed_cams_info['relevant_speed_cam']['distance']}"
+            speed_cam_str += "}"
 
-                encoded_message = (f"<"
-                                   f"ASPD:{speed_history[-1][0] * playback_multiplier if speed_history else -1},"
-                                   f"ASPDUPDTIME:{speed_history[-1][1] if speed_history else 0},"
-                                   f"SPDSRC:{speed_source.value},"
-                                   f"SPDPRD:{speed_prediction * playback_multiplier if speed_prediction is not None else -1},"
-                                   # f"WSPD:{gps_data['weighted_speed'] if gps_data['weighted_speed'] is not None else -1},"
-                                   # f"GSPD:{gps_data['speed'] if gps_data['speed'] is not None else -1},"
-                                   # f"CSPD:{obd_data['speed'] if obd_data['speed'] is not None else -1},"
-                                   f"RPM:{obd_data['rpm'] if obd_data['rpm'] is not None else -1},"
-                                   f"RPMRESPTIME:{obd_data['rpm_last_resp_time'] if obd_data['rpm_last_resp_time'] is not None else 0},"
-                                   f"FUELFLOW:{obd_data['fuel_flow'] if obd_data['fuel_flow'] is not None else -1},"
-                                   f"FUELFLOWRESPTIME:{obd_data['fuel_flow_last_resp_time'] if obd_data['fuel_flow_last_resp_time'] is not None else 0},"
-                                   f"BATREM:{obd_data['bat_rem'] if obd_data['bat_rem'] is not None else -1},"
-                                   f"BATREMRESPTIME:{obd_data['bat_rem_last_resp_time'] if obd_data['bat_rem_last_resp_time'] is not None else 0},"
-                                   f"CARCON:{int(obd_data['car_connected'])},"
-                                   f"MODCON:{int(gps_data['module_connected'])},"
-                                   f"SGNL:{int(gps_data['gps_signal'])},"
-                                   f"NUMSATS:{int(gps_data['num_sats'])},"
-                                   f"WIFI:{int(gps_data['wifi'])},"
-                                   f"TIMESTMP:{time.time()},"
-                                   f"TIME:{gps_data['time'] or ''},"
-                                   f"DATE:{gps_data['date'] or ''},"
-                                   f"LIM:{zone_info['limit'] if zone_info['limit'] is not None else -1}>,"
-                                   # f"LIMITREDUCEREASON:{zone_info['limit_reduced_reason']},"
-                                   f"VARY:{', '.join(zone_info['vary'] or [])},"
-                                   f"CATEGORY:{zone_info['category']},"
-                                   f"ZONEREASON:{zone_info['zoneReason']},"
-                                   f"ZONENAME:{remove_invalid_characters(zone_info['zoneName'])},"
-                                   f"ZONEAREA:{remove_invalid_characters(zone_info['zoneArea'])},"
-                                   f"SPEEDCAM:{remove_invalid_characters(speed_cam_str)}"
-                                   f">".encode("utf-8"))
+            encoded_message = (f"<"
+                               f"ASPD:{speed_history[-1][0] * playback_multiplier if speed_history else -1},"
+                               f"ASPDUPDTIME:{speed_history[-1][1] if speed_history else 0},"
+                               f"SPDSRC:{speed_source.value},"
+                               f"SPDPRD:{speed_prediction * playback_multiplier if speed_prediction is not None else -1},"
+                               # f"WSPD:{gps_data['weighted_speed'] if gps_data['weighted_speed'] is not None else -1},"
+                               # f"GSPD:{gps_data['speed'] if gps_data['speed'] is not None else -1},"
+                               # f"CSPD:{obd_data['speed'] if obd_data['speed'] is not None else -1},"
+                               f"RPM:{obd_data['rpm'] if obd_data['rpm'] is not None else -1},"
+                               f"RPMRESPTIME:{obd_data['rpm_last_resp_time'] if obd_data['rpm_last_resp_time'] is not None else 0},"
+                               f"FUELFLOW:{obd_data['fuel_flow'] if obd_data['fuel_flow'] is not None else -1},"
+                               f"FUELFLOWRESPTIME:{obd_data['fuel_flow_last_resp_time'] if obd_data['fuel_flow_last_resp_time'] is not None else 0},"
+                               f"BATREM:{obd_data['bat_rem'] if obd_data['bat_rem'] is not None else -1},"
+                               f"BATREMRESPTIME:{obd_data['bat_rem_last_resp_time'] if obd_data['bat_rem_last_resp_time'] is not None else 0},"
+                               f"CARCON:{int(obd_data['car_connected'])},"
+                               f"MODCON:{int(gps_data['module_connected'])},"
+                               f"SGNL:{int(gps_data['gps_signal'])},"
+                               f"NUMSATS:{int(gps_data['num_sats'])},"
+                               f"WIFI:{int(gps_data['wifi'])},"
+                               f"TIMESTMP:{time.time()},"
+                               f"TIME:{gps_data['time'] or ''},"
+                               f"DATE:{gps_data['date'] or ''},"
+                               f"LIM:{zone_info['limit'] if zone_info['limit'] is not None else -1}>,"
+                               # f"LIMITREDUCEREASON:{zone_info['limit_reduced_reason']},"
+                               f"VARY:{', '.join(zone_info['vary'] or [])},"
+                               f"CATEGORY:{zone_info['category']},"
+                               f"ZONEREASON:{zone_info['zoneReason']},"
+                               f"ZONENAME:{remove_invalid_characters(zone_info['zoneName'])},"
+                               f"ZONEAREA:{remove_invalid_characters(zone_info['zoneArea'])},"
+                               f"SPEEDCAM:{remove_invalid_characters(speed_cam_str)}"
+                               f">".encode("utf-8"))
 
+            if shared_uart:
+                with shared_serial_lock:
+                    if shared_serial is not None and shared_serial.is_open:
+                        shared_serial.write(encoded_message)
+            else:
                 esp32_serial.write(encoded_message)
 
-                time.sleep(0.1)
+            time.sleep(0.1)
 
         except serial.SerialException:
             logging.warning("Failed to initialize ESP32 serial connection. Retrying...")
+            esp32_serial = None  # reopen own port
+            shared_serial_ready.clear()
             time.sleep(1)
 
         except Exception as exception:
             logging.error(f"{exception} occurred in main thread:")
             traceback.print_exc()
+            esp32_serial = None
             time.sleep(5)
 
 
@@ -950,6 +992,7 @@ if __name__ == "__main__":
     gps_data = manager.dict(initial_gps_data)
     obd_data = manager.dict(initial_obd_data)
     speed_source = manager.Value(str, initial_speed_source)
+    logging.info(f"Board: {board_model} | GPS port: {gps_port} | ESP32 port: {esp32_port}")
 
     # gps_sim_recv_thread = threading.Thread(target=gps_sim_receiver, daemon=True)
     # gps_sim_recv_thread.start()
