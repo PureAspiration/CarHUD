@@ -1286,6 +1286,13 @@ void loop() {
         if (rpm_last_response_time < last_data_timestamp - 3) {indicated_rpm = -1;}
         if (fuel_flow_last_response_time < last_data_timestamp - 3) {fuel_flow = -1;}
         if (charge_last_response_time < last_data_timestamp - 10) {ev_charge = -1;}
+        // The checks above compare two of the SBC's timestamps, which both freeze if the link drops
+        if (!test_mode && millis() - lastDataTime > 3000) {
+            indicated_speed = -1;
+            indicated_rpm = -1;
+            fuel_flow = -1;
+            ev_charge = -1;
+        }
         
 
         if (!test_mode && millis() - lastDataTime > 3000) {
