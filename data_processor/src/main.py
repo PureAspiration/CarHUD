@@ -455,7 +455,8 @@ def get_direction_line(location_history, recent_n=16):
         return None
 
     recent = list(location_history)[-recent_n:]
-    lat0, lon0 = map(np.radians, recent[0][:2])
+    # Same origin as find_relevant_speedcam, both must project into one plane
+    lat0, lon0 = map(np.radians, location_history[0][:2])
     R = 6371000
 
     xy = []
