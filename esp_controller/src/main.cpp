@@ -1289,7 +1289,8 @@ void loop() {
         if (fuel_flow_last_response_time < last_data_timestamp - 3) {fuel_flow = -1;}
         if (charge_last_response_time < last_data_timestamp - 10) {ev_charge = -1;}
         // The checks above compare two of the SBC's timestamps, which both freeze if the link drops
-        if (!test_mode && millis() - lastDataTime > 3000) {
+        bool data_lost = !test_mode && millis() - lastDataTime > 3000;
+        if (data_lost) {
             indicated_speed = -1;
             indicated_rpm = -1;
             fuel_flow = -1;
@@ -1299,7 +1300,7 @@ void loop() {
         }
         
 
-        if (!test_mode && millis() - lastDataTime > 3000) {
+        if (data_lost) {
             warnings.push_back({"DATA", "CONN FAIL", TFT_RED, {{"- DEV POWER", "CHECK", TFT_CYAN, 1}, {"- SERVICE", "START", TFT_CYAN, 1}}});
         } else if (!test_mode && gps_module_connected == false) {
             warnings.push_back({"GPS", "CONN FAIL", TFT_RED, {{"- GPS CONN", "CHECK", TFT_CYAN, 1}}});
@@ -1319,7 +1320,7 @@ void loop() {
             memos.push_back({"ALTN LAW: PROT LOST", TFT_GREEN});
         }
 
-        if (!car_connected) {
+        if (!car_connected && !data_lost) {  // Without data from the SBC, the OBD and Wi-Fi states are unknown
             warnings.push_back({"OBD", "NO CONNECTION", TFT_AMBER, {}});
         }
 
@@ -1362,7 +1363,7 @@ void loop() {
             warnings.push_back({"EV BAT", "OVER VOLTAGE", TFT_AMBER, {}});
         }
 
-        if (wifi) {
+        if (wifi && !data_lost) {
             memos.push_back({"SSH READY", TFT_GREEN});
         }
 
