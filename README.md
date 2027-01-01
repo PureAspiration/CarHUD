@@ -763,7 +763,7 @@ The SBC sends plain-text frames every 100 ms, with comma-separated `KEY:VALUE` p
 | `TIMESTMP` | Frame creation time (Unix) |
 | `TIME`, `DATE` | Local time and date strings |
 | `LIM` | Current speed limit |
-| `VARY` | Other speeds that apply to a variable zone |
+| `VARY` | Speeds that apply to a variable zone, separated by `/` |
 | `CATEGORY`, `ZONEREASON`, `ZONENAME`, `ZONEAREA` | Zone metadata |
 | `SPEEDCAM` | `{description=..;street=..;suburb=..;location=..;distance=..}` for the relevant camera |
 

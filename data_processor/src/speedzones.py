@@ -20,6 +20,11 @@ def date_str_to_datetime(date_str: str, local_timezone):
         return datetime.strptime(date_str[:-4], "%a, %d %b %Y %H:%M:%S").replace(tzinfo=timezone.utc).astimezone(local_timezone)
 
 
+def parse_speeds(value) -> list:
+    # The grid stores speeds with units, e.g. "30 km/h, 40 km/h". "" or None when unknown.
+    return [int(part.split()[0]) for part in str(value or "").split(",") if part.strip()]
+
+
 class SpeedZoneData:
     def __init__(self, grid_folder):
         self.grid_folder = grid_folder
@@ -175,23 +180,23 @@ class SpeedZoneData:
 
             # max_speed will fall back to normal speed limit if parsing error or no data
             try:
-                max_speed = int(zone_properties.get('speedLimitZoneMaxValue', speed_limit)) or speed_limit
+                max_speed = max(parse_speeds(zone_properties.get('speedLimitMax')), default=speed_limit)
             except ValueError:  # Should never happen
                 max_speed = speed_limit
 
             # min_speed will fall back to max_speed if parsing error or no data
             try:
-                min_speed = int(zone_properties.get('speedLimitZoneMinValue', max_speed))
+                min_speed = min(parse_speeds(zone_properties.get('speedLimitMin')), default=max_speed)
             except ValueError:
                 min_speed = max_speed
 
-            # speedLimitZoneVariableSpeed should rarely be None. speedLimitZoneVariableSpeed has data when category is Variable.
-            var_speeds = zone_properties.get('speedLimitZoneVariableSpeed', None) or None  # Can be None if data empty
+            # speedLimitVar should rarely be empty. speedLimitVar has data when category is Variable.
+            var_speeds = zone_properties.get('speedLimitVar')
 
-            if var_speeds is not None:  # Variable speeds are listed
+            if var_speeds:  # Variable speeds are listed
                 try:
-                    var_speeds = list(map(int, str(var_speeds).split(",")))
-                    var_speeds = list(sorted(set(var_speeds + [speed_limit, max_speed, min_speed])))  # Removes duplicate speeds and includes limits if not already in list
+                    var_speeds = parse_speeds(var_speeds) + [speed_limit, max_speed, min_speed]
+                    var_speeds = sorted({speed for speed in var_speeds if speed is not None})  # Removes duplicate speeds and includes limits if not already in list
                     speed_limit_info['vary'] = var_speeds
                     if (speed_zone_reason == "The presence of a school" and
                             (0 <= current_date.weekday() <= 4) and

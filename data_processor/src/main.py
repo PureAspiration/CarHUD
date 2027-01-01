@@ -937,7 +937,7 @@ def esp32_data_sender():
                                f"DATE:{gps_data['date'] or ''},"
                                f"LIM:{zone_info['limit'] if zone_info['limit'] is not None else -1}>,"
                                # f"LIMITREDUCEREASON:{zone_info['limit_reduced_reason']},"
-                               f"VARY:{', '.join(zone_info['vary'] or [])},"
+                               f"VARY:{'/'.join(map(str, zone_info['vary'] or []))},"
                                f"CATEGORY:{zone_info['category']},"
                                f"ZONEREASON:{zone_info['zoneReason']},"
                                f"ZONENAME:{remove_invalid_characters(zone_info['zoneName'])},"
