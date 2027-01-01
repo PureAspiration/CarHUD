@@ -635,7 +635,8 @@ class EngineInstruments {
             if (indicated_rpm == -1) {
                 drawGauge(&n1_gauge, 5, 5, gauge_radius, 60, 270, 100, 100, -1, -1, 0, TFT_AMBER, "N1", "%");
             } else {
-                if (abs(displayed_rpm - indicated_rpm) > 0.3f && displayed_rpm >= 0) {
+                // A forced redraw follows the popup covering the gauge, so the old value is stale: jump, don't sweep
+                if (!force && abs(displayed_rpm - indicated_rpm) > 0.3f && displayed_rpm >= 0) {
                     new_displayed_rpm = displayed_rpm + (indicated_rpm - displayed_rpm) * smoothing;
                 } else {
                     new_displayed_rpm = round(indicated_rpm * 10.0) / 10.0;
