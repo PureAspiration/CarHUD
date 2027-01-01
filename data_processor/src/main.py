@@ -415,23 +415,25 @@ def update_speed_and_location(longitude: float, latitude: float, current_date: d
 
     if prev_zone is None:
         prev_zone = {}
-    if "shape" in prev_zone and Point(longitude, latitude).within(prev_zone['shape']):
+    if prev_zone.get("shape") and Point(longitude, latitude).within(prev_zone['shape']):
         logging.info("Using previous geometry.")
         return {}
 
     speed_zone = speed_zone_data.get_most_appropriate_zone(longitude, latitude, current_date, local_timezone)
-    if speed_zone is not None:
-        data = speed_zone_data.get_speed_limit_at_zone(speed_zone['properties'], current_date)
-        return {
-            "limit": data['limit'],
-            # "limit_reduced_reason": data['limit_reduced_reason'],  # TODO REMOVE
-            "vary": data['vary'],
-            "category": speed_zone['properties']['category'],
-            "zoneReason": speed_zone['properties']['zoneReason'],
-            "zoneName": speed_zone['properties']['zoneName'],
-            "zoneArea": speed_zone['properties']['zoneArea'],
-            "shape": speed_zone['shape']
-        }
+    if speed_zone is None:  # No zone here, so clear the last one
+        return {"limit": None, "vary": [], "category": None, "zoneReason": None, "zoneName": None, "zoneArea": None, "shape": None}
+
+    data = speed_zone_data.get_speed_limit_at_zone(speed_zone['properties'], current_date)
+    return {
+        "limit": data['limit'],
+        # "limit_reduced_reason": data['limit_reduced_reason'],  # TODO REMOVE
+        "vary": data['vary'],
+        "category": speed_zone['properties']['category'],
+        "zoneReason": speed_zone['properties']['zoneReason'],
+        "zoneName": speed_zone['properties']['zoneName'],
+        "zoneArea": speed_zone['properties']['zoneArea'],
+        "shape": speed_zone['shape']
+    }
 
 
 def update_speed_cams(longitude: float, latitude: float, speed_cams_info: dict, location_history: deque):

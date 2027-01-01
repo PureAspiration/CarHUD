@@ -823,6 +823,8 @@ Apostrophes are stripped and macrons (ā, ē, ī, ō, ū) are replaced with plai
 5. Within a size group, prefer **Temporary, then Seasonal, then Variable, then Permanent**.
 6. For **variable** school zones, the lower limit applies on weekdays between 08:30 to 09:15 and 14:30 to 15:30. The zone reason is shown as "School Zone".
 
+If no zone is found, the limit and zone details are cleared: the SBC sends `LIM:-1`, and the display shows "No Location Data" with a limit of 100 km/h.
+
 The current zone's shape is cached. A new lookup is forced immediately when the car leaves it, otherwise the zone is re-checked every 5 s.
 
 ### Finding the relevant speed camera
