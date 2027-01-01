@@ -609,7 +609,7 @@ Create `/etc/systemd/system/carhud.service`:
 [Unit]
 Description=CarHUD Main Application
 After=bluetooth.service rfcomm-obd.service
-Requires=rfcomm-obd.service
+Wants=rfcomm-obd.service
 DefaultDependencies=no
 
 [Service]
