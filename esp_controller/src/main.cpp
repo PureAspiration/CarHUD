@@ -387,7 +387,7 @@ class SpeedBar {
                     new_displayed_max_speed = max_speed;
                 }
 
-                if (abs(displayed_speed_prediction - speed_prediction) > 0.3f && displayed_speed_prediction != -999) {
+                if (speed_prediction != -999 && displayed_speed_prediction != -999 && abs(displayed_speed_prediction - speed_prediction) > 0.3f) {
                     new_displayed_speed_prediction = displayed_speed_prediction + (speed_prediction - displayed_speed_prediction) * smoothing;
                 } else if (speed_prediction != -999 && displayed_speed_prediction == -999) {  // Speed prediction was enabled
                     new_displayed_speed_prediction = new_displayed_speed;  // Make predicted speed arise from center (current displayed speed)

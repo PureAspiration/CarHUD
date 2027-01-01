@@ -744,7 +744,7 @@ The RPM limits suit a Toyota hybrid. Adjust them for your engine.
 
 ## Serial protocol
 
-The SBC sends plain-text frames every 100 ms, with comma-separated `KEY:VALUE` pairs wrapped in `<` and `>`. Unavailable numeric values are sent as `-1` (or `0` for timestamps).
+The SBC sends plain-text frames every 100 ms, with comma-separated `KEY:VALUE` pairs wrapped in `<` and `>`. Unavailable numeric values are sent as `-1` (or `0` for timestamps), except `SPDPRD`, which uses `-999`.
 
 | Key | Meaning |
 |---|---|

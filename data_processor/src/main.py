@@ -924,7 +924,7 @@ def esp32_data_sender():
                                f"ASPD:{speed_history[-1][0] * playback_multiplier if speed_history else -1},"
                                f"ASPDUPDTIME:{speed_history[-1][1] if speed_history else 0},"
                                f"SPDSRC:{speed_source.value},"
-                               f"SPDPRD:{speed_prediction * playback_multiplier if speed_prediction is not None else -1},"
+                               f"SPDPRD:{speed_prediction * playback_multiplier if speed_prediction is not None else -999},"
                                # f"WSPD:{gps_data['weighted_speed'] if gps_data['weighted_speed'] is not None else -1},"
                                # f"GSPD:{gps_data['speed'] if gps_data['speed'] is not None else -1},"
                                # f"CSPD:{obd_data['speed'] if obd_data['speed'] is not None else -1},"
