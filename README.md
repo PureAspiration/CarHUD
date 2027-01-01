@@ -825,7 +825,7 @@ Apostrophes are stripped and macrons (ā, ē, ī, ō, ū) are replaced with plai
 
 If no zone is found, the limit and zone details are cleared: the SBC sends `LIM:-1`, and the display shows "No Location Data" with a limit of 100 km/h.
 
-The current zone's shape is cached. A new lookup is forced immediately when the car leaves it, otherwise the zone is re-checked every 5 s.
+The zone is looked up again every 5 s, and immediately when the car leaves the current zone's shape. While the car is still inside that shape, only zones that contain the point can replace it, so a neighbouring zone within 10 m does not take over.
 
 ### Finding the relevant speed camera
 

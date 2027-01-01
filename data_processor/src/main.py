@@ -415,11 +415,12 @@ def update_speed_and_location(longitude: float, latitude: float, current_date: d
 
     if prev_zone is None:
         prev_zone = {}
-    if prev_zone.get("shape") and Point(longitude, latitude).within(prev_zone['shape']):
-        logging.info("Using previous geometry.")
-        return {}
-
-    speed_zone = speed_zone_data.get_most_appropriate_zone(longitude, latitude, current_date, local_timezone)
+    # Always look up again, so zones inside the current one and time-based limits are picked up.
+    # While still inside the current zone, only zones that contain the point may replace it,
+    # otherwise a side street's zone within the 10 m tolerance would take over.
+    inside_current = bool(prev_zone.get("shape")) and Point(longitude, latitude).within(prev_zone['shape'])
+    speed_zone = speed_zone_data.get_most_appropriate_zone(longitude, latitude, current_date, local_timezone,
+                                                           max_dist=0.1 if inside_current else 10)
     if speed_zone is None:  # No zone here, so clear the last one
         return {"limit": None, "vary": [], "category": None, "zoneReason": None, "zoneName": None, "zoneArea": None, "shape": None}
 
