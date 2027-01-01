@@ -961,10 +961,10 @@ def esp32_data_sender():
 
             time.sleep(0.1)
 
-        except serial.SerialException:
-            logging.warning("Failed to initialize ESP32 serial connection. Retrying...")
+        except serial.SerialException as e:
+            # Leave shared_serial_ready alone: only the GPS reader, which owns the shared port, can set it again
+            logging.warning(f"ESP32 serial error: {e}. Retrying...")
             esp32_serial = None  # reopen own port
-            shared_serial_ready.clear()
             time.sleep(1)
 
         except Exception as exception:
