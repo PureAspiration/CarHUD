@@ -1294,6 +1294,8 @@ void loop() {
             indicated_rpm = -1;
             fuel_flow = -1;
             ev_charge = -1;
+            speedCam_str = "";  // Otherwise the popup stays up, and it also keeps the gauges from redrawing
+            speedCamDistance = -1;
         }
         
 
