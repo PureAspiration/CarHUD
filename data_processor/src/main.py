@@ -941,6 +941,13 @@ def remove_macrons(text):
     return text
 
 
+def clean_zone_text(text):
+    """Swaps characters the screen cannot show: a comma ends the value there, the others are missing from the font"""
+    if not isinstance(text, str):
+        return text
+    return remove_invalid_characters(text).translate(str.maketrans({",": " /", ";": " /", "&": "+", "#": "", "\u2013": "-", "\u2019": ""}))
+
+
 def esp32_data_sender():
     esp32_serial = None  # only used when the ESP32 has its own UART
     while True:
@@ -984,9 +991,9 @@ def esp32_data_sender():
                                # f"LIMITREDUCEREASON:{zone_info['limit_reduced_reason']},"
                                f"VARY:{'/'.join(map(str, zone_info['vary'] or []))},"
                                f"CATEGORY:{zone_info['category']},"
-                               f"ZONEREASON:{zone_info['zoneReason']},"
-                               f"ZONENAME:{remove_invalid_characters(zone_info['zoneName'])},"
-                               f"ZONEAREA:{remove_invalid_characters(zone_info['zoneArea'])},"
+                               f"ZONEREASON:{clean_zone_text(zone_info['zoneReason'])},"
+                               f"ZONENAME:{clean_zone_text(zone_info['zoneName'])},"
+                               f"ZONEAREA:{clean_zone_text(zone_info['zoneArea'])},"
                                f"SPEEDCAM:{remove_invalid_characters(speed_cam_str)}"
                                f">".encode("utf-8"))
 

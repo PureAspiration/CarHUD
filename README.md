@@ -770,7 +770,7 @@ The SBC sends plain-text frames every 100 ms, with comma-separated `KEY:VALUE` p
 | `CATEGORY`, `ZONEREASON`, `ZONENAME`, `ZONEAREA` | Zone metadata |
 | `SPEEDCAM` | `{description=..;street=..;suburb=..;location=..;distance=..}` for the relevant camera |
 
-Apostrophes are stripped and macrons (ā, ē, ī, ō, ū) are replaced with plain vowels, since the display fonts do not contain them.
+Apostrophes are stripped and macrons (ā, ē, ī, ō, ū) are replaced with plain vowels, since the display fonts do not contain them. In zone reasons, names and areas, `,` and `;` become ` /` (a comma would end the value), `&` becomes `+`, `–` becomes `-` and `#` is removed.
 
 **Staleness rules on the ESP32.** Values are shown as amber `XX` when their last update is older than the frame timestamp by more than: speed 1.5 s, RPM and fuel flow 3 s, battery 10 s. If no frame arrives for 3 s, a `DATA CONN FAIL` warning appears and speed, RPM, fuel flow and battery are all marked `XX`.
 
