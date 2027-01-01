@@ -1367,7 +1367,8 @@ void loop() {
         }
 
 
-        if (displayed_speedCam_str != speedCam_str && speedCam_str != "") {
+        // A jump in distance is the next camera, which can have the same text as the one just passed
+        if (speedCam_str != "" && (displayed_speedCam_str != speedCam_str || speedCamDistance > displayed_speedCamDistance + 50)) {
             startBuzzerPattern(speedCamBzPattern, sizeof(speedCamBzPattern) / sizeof(BuzzerStep));
         }
 
