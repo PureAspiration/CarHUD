@@ -3,6 +3,9 @@ import math
 from datetime import datetime, timezone, timedelta, time as dt_time
 
 from shapely.geometry import Point, shape
+from shapely.ops import nearest_points
+
+from haversine import distance
 
 
 def dist_from_deg(decimal_degrees: float, latitude: float):
@@ -56,8 +59,10 @@ class SpeedZoneData:
             area_polygon = shape(item['geometry'])
             properties = item['properties'].copy()
 
-            distance = location.distance(area_polygon)
-            distance_meters = round(dist_from_deg(distance, latitude), 1)
+            # Cheap lower bound first, it never overestimates. Real distance only for the zones that pass.
+            if dist_from_deg(location.distance(area_polygon), latitude) >= max_dist:
+                continue
+            distance_meters = round(float(distance(*nearest_points(location, area_polygon))), 1)
             if 0 <= distance_meters < max_dist:
                 zones.append({
                     "properties": properties.copy(),

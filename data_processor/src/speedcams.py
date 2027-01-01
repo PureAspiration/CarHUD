@@ -1,11 +1,8 @@
 import json
-import math
 
 from shapely.geometry import Point
 
-
-def dist_from_deg(decimal_degrees: float, latitude: float):
-    return decimal_degrees * (40075016.7 / 360) * math.cos(latitude * (math.pi / 180))
+from haversine import distance
 
 
 class SpeedCameraData:
@@ -23,8 +20,7 @@ class SpeedCameraData:
             speed_camera_point = Point(item['geometry']['coordinates'])
             item = item.copy()
 
-            distance = location.distance(speed_camera_point)
-            distance_meters = round(dist_from_deg(distance, latitude), 1)
+            distance_meters = round(float(distance(location, speed_camera_point)), 1)
             if 0 <= distance_meters < max_dist:
                 item['distance'] = distance_meters
                 closest_cams.append(item.copy())
