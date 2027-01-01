@@ -528,6 +528,8 @@ def find_relevant_speedcam(location_history, monitoring_cams, cam_range=cams_min
     direction_line = get_direction_line(location_history, cam_range + 100)
     if direction_line is None:
         return None
+    line_start, line_end = np.array(direction_line.coords)
+    forward = (line_end - line_start) / np.linalg.norm(line_end - line_start)
 
     lat0, lon0 = map(np.radians, location_history[0][:2])
     R = 6371000
@@ -547,6 +549,8 @@ def find_relevant_speedcam(location_history, monitoring_cams, cam_range=cams_min
         dx = (lon - lon0) * np.cos(lat0) * R
         dy = (lat - lat0) * R
         cam_point = Point(dx, dy)  # Projected to local xy plane in meters
+        if np.dot((dx - dx_recent, dy - dy_recent), forward) < -cams_hold_margin:  # Already passed
+            continue
 
         dist_to_cam = recent_point.distance(cam_point)
         # logging.debug(f"Cam {i}: dist {dist_to_cam}m, lined {direction_line.distance(cam_point)} < {max_distance}")

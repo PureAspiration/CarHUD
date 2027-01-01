@@ -835,7 +835,7 @@ The zone is looked up again every 5 s, and immediately when the car leaves the c
 1. Cameras within **1500 m** are cached and only refreshed after moving more than 250 m.
 2. Cameras within the **alert range** are monitored. The range is the distance covered in **20 s** at the current speed, at least **350 m** and at most **800 m** (350 m up to 63 km/h, 556 m at 100 km/h). A camera already on screen stays monitored when you slow down.
 3. The recent track (last 16 points, with a minimum spacing of 2 m) is fitted with a line using SVD, then extended to 100 m past the alert range ahead and 50 m behind.
-4. The nearest monitored camera within **75 m** of that line is the "relevant" one. Cameras further than that to the side do not trigger. Cameras for the opposite direction on the same road do.
+4. The nearest monitored camera within **75 m** of that line is the "relevant" one. Cameras further than that to the side do not trigger, and neither do cameras more than 25 m behind the car. Cameras for the opposite direction on the same road do.
 5. Once shown, a camera is kept through bends for up to **15 s**, as long as the car is still getting closer to it and no nearer camera is on the line.
 
 ### Speed prediction
