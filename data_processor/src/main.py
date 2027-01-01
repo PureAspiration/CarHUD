@@ -89,6 +89,7 @@ cams_warning_time = 20  # seconds
 cams_min_range = 350  # meters
 cams_max_range = 800  # meters
 cams_hold_margin = 25  # meters of GPS jitter allowed while holding an already shown camera
+cams_hold_time = 15  # seconds a shown camera is kept after a bend takes it off the direction line
 # Other background tasks
 wifi_check_freq = 10
 
@@ -461,8 +462,28 @@ def update_speed_cams(longitude: float, latitude: float, speed_cams_info: dict, 
         cam_range = max(cam_range, shown_cam['distance'] + cams_hold_margin)
     monitoring_cams = speed_camera_data.get_speed_cameras_in_range(longitude, latitude, cam_range, nearby_speed_cams)
     relevant_speedcam = find_relevant_speedcam(location_history, monitoring_cams, cam_range)
+    relevant_speedcam = hold_speedcam(Point(longitude, latitude), shown_cam, relevant_speedcam)
     logging.debug(f"[Cams]: Near: {len(nearby_speed_cams)} Monit: {len(monitoring_cams)} | Relevant: {relevant_speedcam}")
     return nearby_speed_cams, monitoring_cams, relevant_speedcam, Point(longitude, latitude) if updated_nearby is True else None
+
+
+def hold_speedcam(location: Point, shown_cam, found_cam):
+    """Keeps a shown camera through bends, while still getting closer to it. Returns the camera to show."""
+    now = time.time()
+    if found_cam is not None:  # Remember when it was last on the line and the closest it has been
+        found_cam['seen_time'] = now
+        found_cam['closest'] = found_cam['distance']
+        if shown_cam is not None and shown_cam['geometry'] == found_cam['geometry']:
+            found_cam['closest'] = min(found_cam['closest'], shown_cam['closest'])
+
+    if shown_cam is None or now - shown_cam['seen_time'] >= cams_hold_time:
+        return found_cam
+    shown_distance = round(float(distance(location, Point(shown_cam['geometry']['coordinates']))), 1)
+    if shown_distance > shown_cam['closest'] + cams_hold_margin:  # Moving away from it
+        return found_cam
+    if found_cam is not None and found_cam['distance'] <= shown_distance:  # Same camera, or a closer one
+        return found_cam
+    return dict(shown_cam, distance=shown_distance, closest=min(shown_cam['closest'], shown_distance))
 
 
 def get_direction_line(location_history, forward_len, recent_n=16):
