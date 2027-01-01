@@ -82,8 +82,13 @@ local_timezone = pytz.timezone("Pacific/Auckland")  # todo change timezone dynam
 
 # GPS Data Processing
 zone_upd_freq = 5
-cams_passive_upd_freq = 3
+cams_passive_upd_freq = 1
 cams_active_upd_freq = 0.5
+# Speed camera alert range: the distance covered in cams_warning_time at the current speed, kept within these limits
+cams_warning_time = 20  # seconds
+cams_min_range = 350  # meters
+cams_max_range = 800  # meters
+cams_hold_margin = 25  # meters of GPS jitter allowed while holding an already shown camera
 # Other background tasks
 wifi_check_freq = 10
 
@@ -437,7 +442,11 @@ def update_speed_and_location(longitude: float, latitude: float, current_date: d
     }
 
 
-def update_speed_cams(longitude: float, latitude: float, speed_cams_info: dict, location_history: deque):
+def get_camera_range(speed_kmh: float) -> float:
+    return min(max((speed_kmh or 0) / 3.6 * cams_warning_time, cams_min_range), cams_max_range)
+
+
+def update_speed_cams(longitude: float, latitude: float, speed_cams_info: dict, location_history: deque, speed_kmh: float):
     nearby_speed_cams = speed_cams_info['nearby_speed_cams']
     updated_nearby = False
     # If speed cams have not been updated or last update point is over 250m away
@@ -446,13 +455,17 @@ def update_speed_cams(longitude: float, latitude: float, speed_cams_info: dict, 
         updated_nearby = True
     # else:
     #     logging.info(f"Using old list of nearby speed cam`eras as dist < 250m ({distance(speed_cams_info['last_nearby_cams_upd_loc'], Point(longitude, latitude))})")
-    monitoring_cams = speed_camera_data.get_speed_cameras_in_range(longitude, latitude, 350, nearby_speed_cams)
-    relevant_speedcam = find_relevant_speedcam(location_history, monitoring_cams)
+    cam_range = get_camera_range(speed_kmh)
+    shown_cam = speed_cams_info['relevant_speed_cam']
+    if shown_cam is not None:  # Braking shrinks the range, which must not drop a camera already on screen
+        cam_range = max(cam_range, shown_cam['distance'] + cams_hold_margin)
+    monitoring_cams = speed_camera_data.get_speed_cameras_in_range(longitude, latitude, cam_range, nearby_speed_cams)
+    relevant_speedcam = find_relevant_speedcam(location_history, monitoring_cams, cam_range)
     logging.debug(f"[Cams]: Near: {len(nearby_speed_cams)} Monit: {len(monitoring_cams)} | Relevant: {relevant_speedcam}")
     return nearby_speed_cams, monitoring_cams, relevant_speedcam, Point(longitude, latitude) if updated_nearby is True else None
 
 
-def get_direction_line(location_history, recent_n=16):
+def get_direction_line(location_history, forward_len, recent_n=16):
     """Returns a LineString representing direction of travel from recent locations"""
     if len(location_history) < 3:
         return None
@@ -479,8 +492,7 @@ def get_direction_line(location_history, recent_n=16):
     if np.dot(direction, travel_vector) < 0:
         direction = -direction  # flip to match actual travel direction
 
-    # Extend 350 m forward (direction of travel) and 50 m backward
-    forward_len = 350
+    # Extend forward_len forward (direction of travel) and 50 m backward
     backward_len = 50
 
     pt1 = mean - direction * backward_len
@@ -489,9 +501,10 @@ def get_direction_line(location_history, recent_n=16):
     return LineString([pt1, pt2])
 
 
-def find_relevant_speedcam(location_history, monitoring_cams, max_distance=75):
+def find_relevant_speedcam(location_history, monitoring_cams, cam_range=cams_min_range, max_distance=75):
     """Returns the most relevant speed cam (within distance of direction line)"""
-    direction_line = get_direction_line(location_history)
+    # The line starts from the average recent position, which trails the car, so reach past the range
+    direction_line = get_direction_line(location_history, cam_range + 100)
     if direction_line is None:
         return None
 
@@ -1064,7 +1077,8 @@ if __name__ == "__main__":
                 if now > speed_cams_info['next_cams_upd']:
                     if future_cams is None or future_cams.done():
                         logging.info("Fetching cams...")
-                        future_cams = executor.submit(update_speed_cams, gps_data['longitude'], gps_data['latitude'], copy.deepcopy(speed_cams_info), general_location_history.copy())
+                        current_speed = speed_history[-1][0] if speed_history else 0
+                        future_cams = executor.submit(update_speed_cams, gps_data['longitude'], gps_data['latitude'], copy.deepcopy(speed_cams_info), general_location_history.copy(), current_speed)
                     else:
                         logging.info("Not fetching cams as previous request has not been completed")
 
