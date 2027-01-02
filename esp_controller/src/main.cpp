@@ -115,6 +115,13 @@ int speed_prediction = -999;
 float new_displayed_speed_prediction = speed_prediction;
 float displayed_speed_prediction = speed_prediction;
 
+int speed_limit = -1;  // As sent by the SBC, -1 when unknown. max_speed below falls back to 100 instead
+int displayed_speed_limit = speed_limit;
+
+bool section_active = false;  // In a section control (average speed) zone
+int section_average = -1;  // km/h
+int section_remaining = -1;  // meters
+
 int max_speed = 100;
 float new_displayed_max_speed = max_speed;
 float displayed_max_speed = max_speed;
@@ -428,7 +435,7 @@ class StatusDisplay {
     }
 
     void update(boolean force=false) {
-        if (force || displayed_speed_source != speed_source || displayed_wifi != wifi || displayed_num_sats != num_sats || displayed_time != current_time) {
+        if (force || displayed_speed_source != speed_source || displayed_wifi != wifi || displayed_num_sats != num_sats || displayed_time != current_time || displayed_speed_limit != speed_limit) {
             status_disp.fillSprite(TFT_BLACK);
 
             status_disp.fillRect(col1_width, 0, line_w, status_disp_h - 10, TFT_WHITE);
@@ -440,6 +447,16 @@ class StatusDisplay {
 
             status_disp.setTextColor(TFT_WHITE, TFT_BLACK);
             status_disp.drawString(speed_source + "/S", col1_width / 2, 5);
+
+            // Speed limit under the speed source, in line with the date. Only the value is coloured
+            String limit_label = "LIM:   ";
+            String limit_value = speed_limit == -1 ? String("XX") : String(speed_limit);
+            int limit_x = (col1_width - status_disp.textWidth(limit_label) - status_disp.textWidth(limit_value)) / 2;
+            status_disp.setTextDatum(TL_DATUM);
+            status_disp.drawString(limit_label, limit_x, 25);
+            status_disp.setTextColor(speed_limit == -1 ? TFT_AMBER : TFT_GREEN, TFT_BLACK);
+            status_disp.drawString(limit_value, limit_x + status_disp.textWidth(limit_label), 25);
+            status_disp.setTextDatum(TC_DATUM);
 
             status_disp.setTextColor(TFT_GREEN, TFT_BLACK);
             status_disp.drawString("", col1_width + (line_w / 2) + (col1_width / 2), 5);
@@ -469,6 +486,7 @@ class StatusDisplay {
             displayed_wifi = wifi;
             displayed_num_sats = num_sats;
             displayed_time = current_time;
+            displayed_speed_limit = speed_limit;
             rerender_speedcam_popup = true;
         }
     }
@@ -1138,6 +1156,10 @@ void saveData(String key, String value) {
     if (key == "TIMESTMP") {if (isValidNumber(value)) {last_data_timestamp = value.toDouble();} else {last_data_timestamp = 0;}}
     if (key == "TIME") {current_time = value;}
     if (key == "DATE") {current_date = value;}
+    if (key == "SEC") {section_active = value == "1";}
+    if (key == "SECAVG") {section_average = isValidNumber(value) ? value.toInt() : -1;}
+    if (key == "SECREM") {section_remaining = isValidNumber(value) ? value.toInt() : -1;}
+    if (key == "LIM") {speed_limit = isValidNumber(value) ? value.toInt() : -1;}
     if (key == "LIM") {if (isValidNumber(value)) {if (max_speed != value.toInt() && value.toInt() != -1) {prev_max_speed = max_speed; max_speed_change_time = millis();} max_speed = value.toInt(); if (max_speed == -1) max_speed = 100;}}
     if (key == "VARY") {vary = value;}
     if (key == "CATEGORY") {category = value;}
@@ -1297,8 +1319,25 @@ void loop() {
             ev_charge = -1;
             speedCam_str = "";  // Otherwise the popup stays up, and it also keeps the gauges from redrawing
             speedCamDistance = -1;
+            speed_limit = -1;
+            section_active = false;
         }
         
+
+        // Pushed first, so they sit above the other memos of the same colour
+        if (section_active) {
+            bool over_limit = speed_limit != -1 && section_average > speed_limit;
+            String average = section_average == -1 ? String("XX") : String(section_average) + " KM/H";
+            memos.push_back({"SEC AVG " + average, section_average == -1 || over_limit ? TFT_AMBER : TFT_GREEN});
+
+            String remaining = "XX";
+            if (section_remaining >= 1000) {
+                remaining = String(section_remaining / 1000.0, 1) + " KM";
+            } else if (section_remaining >= 0) {
+                remaining = String(section_remaining / 10 * 10) + " M";
+            }
+            memos.push_back({"SEC END " + remaining, section_remaining == -1 ? TFT_AMBER : TFT_GREEN});
+        }
 
         if (data_lost) {
             warnings.push_back({"DATA", "CONN FAIL", TFT_RED, {{"- DEV POWER", "CHECK", TFT_CYAN, 1}, {"- SERVICE", "START", TFT_CYAN, 1}}});

@@ -25,6 +25,7 @@ from shapely import LineString
 from shapely.geometry import Point
 
 from haversine import haversine, distance
+from sectioncontrol import SectionControl, load_lengths
 from speedcams import SpeedCameraData
 from speedzones import SpeedZoneData
 
@@ -75,6 +76,7 @@ playback_multiplier = 1  # Playback speed of 1 is normal
 # Data files
 speed_camera_filename = "nz_speed_cameras_geojson.json"
 speed_limit_grid_folder = "grid"
+section_lengths_filename = "section_controls.json"
 
 # https://gist.github.com/tschaub/cc70281ce4df5358eac38b34409b9ef9
 last_timezone_update = None
@@ -163,6 +165,8 @@ speed_cams_info: Dict[str, Any] = {
 }
 
 prev_zone = {}
+
+section_info: Optional[dict] = None  # Section control being driven, if any
 
 last_speed_log = time.time()
 
@@ -965,6 +969,7 @@ def esp32_data_sender():
                 speed_cam_str += f"distance={speed_cams_info['relevant_speed_cam']['distance']}"
             speed_cam_str += "}"
 
+            section = section_info  # The main loop may replace it while this frame is built
             encoded_message = (f"<"
                                f"ASPD:{speed_history[-1][0] * playback_multiplier if speed_history else -1},"
                                f"ASPDUPDTIME:{speed_history[-1][1] if speed_history else 0},"
@@ -987,6 +992,9 @@ def esp32_data_sender():
                                f"TIMESTMP:{time.time()},"
                                f"TIME:{gps_data['time'] or ''},"
                                f"DATE:{gps_data['date'] or ''},"
+                               f"SEC:{int(section is not None)},"
+                               f"SECAVG:{round(section['average']) if section and section['average'] is not None else -1},"
+                               f"SECREM:{round(section['remaining']) if section and section['remaining'] is not None else -1},"
                                f"LIM:{zone_info['limit'] if zone_info['limit'] is not None else -1}>,"
                                # f"LIMITREDUCEREASON:{zone_info['limit_reduced_reason']},"
                                f"VARY:{'/'.join(map(str, zone_info['vary'] or []))},"
@@ -1027,6 +1035,7 @@ speed_camera_data = SpeedCameraData(speed_camera_filename)
 logging.info("Speed camera data set up")
 speed_zone_data = SpeedZoneData(speed_limit_grid_folder)
 logging.info("Speed zone data set up")
+section_control = SectionControl(speed_camera_data.speed_camera_data['features'], load_lengths(section_lengths_filename))
 
 if __name__ == "__main__":
     # Set up logging
@@ -1140,5 +1149,10 @@ if __name__ == "__main__":
             speed_prediction = predict_speed(speed_history)
             if speed_prediction is not None and abs(speed_history[-1][0] * playback_multiplier - speed_prediction) < speed_prediction_minimum_difference:
                 speed_prediction = speed_history[-1][0] * playback_multiplier
+
+            # Section control. gps_data keeps the last position in a tunnel, so only a recent fix counts
+            fix = location_history[-1][:2] if location_history and time.time() - location_history[-1][2] < 1.5 else None
+            speed = speed_history[-1][0] * playback_multiplier if speed_history and time.time() - speed_history[-1][1] < 3 else None
+            section_info = section_control.update(time.monotonic(), fix, speed)
 
             time.sleep(0.1)

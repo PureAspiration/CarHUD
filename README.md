@@ -54,6 +54,8 @@ GIFs have no sound. The buzzer patterns are listed under [Buzzer patterns](#buzz
 - **Speed tape** in the style of an Airbus PFD, with a boxed three-digit readout, smooth animation and a yellow **speed trend arrow** predicting your speed 3 seconds ahead.
 - **Overspeed strip** that tracks the current speed limit: amber blocks for being over the limit, red blocks from 20 km/h over.
 - **Automatic speed limits** from the NZTA National Speed Limit Register (NSLR), including **variable, seasonal, temporary and school-zone** limits that depend on the date and time.
+- **Speed limit readout** in the status bar (`LIM: 50`), or amber `LIM: XX` when the limit is unknown.
+- **Average speed through section control** (average speed cameras), with the distance left to the end, including through tunnels.
 - **Speed camera warnings** with an on-screen popup showing the camera type, street, suburb and distance, plus a buzzer chime. The popup flashes red if you are also speeding.
 - **RPM gauge** (N1 style, shown as a percentage of max RPM with a red line).
 - **Fuel flow** in L/h, estimated from the mass airflow sensor.
@@ -122,7 +124,7 @@ When GPS is reliable (9+ satellites) the OBD speed query slows to once every 2 s
 | 1 | **Speed tape** | Scrolling scale (10 km/h per 50 px) with the current speed in a boxed readout |
 | 2 | **Speed trend arrow** | Yellow vector showing predicted speed in 3 s; hidden when the change is under 1 km/h |
 | 3 | **Overspeed strip** | Amber blocks above the limit, red blocks from 20 km/h over |
-| 4 | **Status bar** | Speed source (`C/S`, `G/S`), satellite count, `CAR CON`, local time and date |
+| 4 | **Status bar** | Speed source (`C/S`, `G/S`) with the speed limit under it (`LIM: 50`), satellite count, `CAR CON`, local time and date |
 | 5 | **N1 gauge** | RPM as a percentage of max (4800 RPM), with a red line at 4000 RPM |
 | 6 | **F.F** | Fuel flow in L/h |
 | 7 | **CHRG** | Hybrid battery charge in % |
@@ -270,6 +272,9 @@ CarHUD/
 │       ├── haversine.py          # Great-circle distance helpers
 │       ├── speedcams.py          # Speed camera lookup by radius
 │       ├── speedzones.py         # Speed zone lookup, selection and limit logic
+│       ├── sectioncontrol.py     # Average speed and distance left through section control
+│       ├── section_controls.json # Road length of each section control (see Data pipeline)
+│       ├── test_sectioncontrol.py # Simulated drives for sectioncontrol.py
 │       ├── grid/                 # Generated speed-zone grid (see Data pipeline)
 │       └── nz_speed_cameras_geojson.json   # Generated camera data
 ├── esp_controller/               # ESP32-C3 display firmware (PlatformIO)
@@ -284,6 +289,7 @@ CarHUD/
 ├── speed cameras/                # Camera data processing
 │   ├── format_item.py            # Cleans and translates a raw camera record
 │   ├── formatted_to_geojson.py   # Converts formatted data into GeoJSON
+│   ├── section_controls.py       # Looks up the road length of each section control
 │   └── nz_speed_cameras.json
 └── speed zones/                  # Speed-limit data processing
     ├── compress_nslr.py          # Filter and simplify the NSLR dataset
@@ -415,6 +421,8 @@ scp data_processor/src/main.py                     <user>@<hostname>.local:~/Car
 scp data_processor/src/speedcams.py                <user>@<hostname>.local:~/CarHUD/
 scp data_processor/src/speedzones.py               <user>@<hostname>.local:~/CarHUD/
 scp data_processor/src/haversine.py                <user>@<hostname>.local:~/CarHUD/
+scp data_processor/src/sectioncontrol.py           <user>@<hostname>.local:~/CarHUD/
+scp data_processor/src/section_controls.json       <user>@<hostname>.local:~/CarHUD/
 scp data_processor/src/nz_speed_cameras_geojson.json <user>@<hostname>.local:~/CarHUD/
 scp -r data_processor/src/grid                     <user>@<hostname>.local:~/CarHUD/
 scp data_processor/requirements.txt                <user>@<hostname>.local:~/CarHUD/
@@ -707,6 +715,17 @@ Camera data comes from the community-maintained [Speed Camera Database (scdb.inf
 
 At runtime only `description`, `street`, `suburb` and `location` are used for display, so any dataset in that GeoJSON shape will work.
 
+### Section control lengths
+
+The camera data has the position of each section control gate, but not the road distance between them. After the camera data changes, rebuild it (needs internet):
+
+```bash
+cd "speed cameras"
+python section_controls.py
+```
+
+This asks the public [OSRM](https://project-osrm.org/) server for the driving route through each entry, intermediate point and exit, and writes `data_processor/src/section_controls.json`. Road data is © OpenStreetMap contributors. Only camera coordinates are sent. Sections are recognised by the scdb.info naming: descriptions starting `Section control`, and exit IDs of `1` + entry ID + a three digit number.
+
 ---
 
 ## Configuration reference
@@ -769,6 +788,9 @@ The SBC sends plain-text frames every 100 ms, with comma-separated `KEY:VALUE` p
 | `VARY` | Speeds that apply to a variable zone, separated by `/` |
 | `CATEGORY`, `ZONEREASON`, `ZONENAME`, `ZONEAREA` | Zone metadata |
 | `SPEEDCAM` | `{description=..;street=..;suburb=..;location=..;distance=..}` for the relevant camera |
+| `SEC` | In a section control (0/1) |
+| `SECAVG` | Average speed since the section entry (km/h) |
+| `SECREM` | Distance left to the section exit (m) |
 
 Apostrophes are stripped and macrons (ā, ē, ī, ō, ū) are replaced with plain vowels, since the display fonts do not contain them. In zone reasons, names and areas, `,` and `;` become ` /` (a comma would end the value), `&` becomes `+`, `–` becomes `-` and `#` is removed.
 
@@ -803,6 +825,8 @@ Apostrophes are stripped and macrons (ā, ē, ī, ō, ū) are replaced with plai
 | `ALTN LAW: PROT LOST` | Green | Running on one data source with the car or GPS degraded |
 | `DIR LAW: PROT LOST` | Green | Running on GPS only, or with no reliable source |
 | `SSH READY` | Green | Wi-Fi is connected |
+| `SEC AVG` | Green | Average speed in a section control. Amber if over the current limit, or `XX` if unknown |
+| `SEC END` | Green | Distance left in a section control. Amber `XX` if unknown |
 
 ### Buzzer patterns
 
@@ -837,6 +861,17 @@ The zone is looked up again every 5 s, and immediately when the car leaves the c
 3. The recent track (last 16 points, with a minimum spacing of 2 m) is fitted with a line using SVD, then extended to 100 m past the alert range ahead and 50 m behind.
 4. The nearest monitored camera within **75 m** of that line is the "relevant" one. Cameras further than that to the side do not trigger, and neither do cameras more than 25 m behind the car. Cameras for the opposite direction on the same road do.
 5. Once shown, a camera is kept through bends for up to **15 s**, as long as the car is still getting closer to it and no nearer camera is on the line.
+
+### Section control
+
+1. A section starts when the car passes within **60 m** of an entry camera, heading within **60°** of the way the section's road leaves it. The opposite direction's gates are separate sections.
+2. Distance travelled is the speed integrated over time. The speed comes from GPS, or from OBD when GPS is weak or lost, so tunnels are counted.
+3. If GPS is lost up to **500 m** before an entry (a tunnel mouth), the entry is reached by counting distance from the last fix.
+4. Distance left is the road length minus the distance travelled. The average is the distance travelled over the time since entry.
+5. The section ends on passing the exit camera, on travelling past its length (150 m + 3% margin), or when the exit can no longer be reached in the distance left (you turned off).
+6. Without any speed for more than 5 s (a tunnel with no OBD), both values show `XX`.
+
+Test it with `python test_sectioncontrol.py` in `data_processor/src`.
 
 ### Speed prediction
 
