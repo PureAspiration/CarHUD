@@ -24,6 +24,7 @@ import serial
 from shapely import LineString
 from shapely.geometry import Point
 
+from approach import CameraAlerts, load_paths, track_heading
 from haversine import haversine, distance
 from sectioncontrol import SectionControl, load_lengths
 from speedcams import SpeedCameraData
@@ -77,6 +78,7 @@ playback_multiplier = 1  # Playback speed of 1 is normal
 speed_camera_filename = "nz_speed_cameras_geojson.json"
 speed_limit_grid_folder = "grid"
 section_lengths_filename = "section_controls.json"
+approach_paths_filename = "approach_paths.json"
 
 # https://gist.github.com/tschaub/cc70281ce4df5358eac38b34409b9ef9
 last_timezone_update = None
@@ -451,7 +453,8 @@ def get_camera_range(speed_kmh: float) -> float:
     return min(max((speed_kmh or 0) / 3.6 * cams_warning_time, cams_min_range), cams_max_range)
 
 
-def update_speed_cams(longitude: float, latitude: float, speed_cams_info: dict, location_history: deque, speed_kmh: float):
+def update_speed_cams(longitude: float, latitude: float, speed_cams_info: dict, location_history: deque, speed_kmh: float,
+                      fix: Optional[tuple], known_speed: Optional[float]):
     nearby_speed_cams = speed_cams_info['nearby_speed_cams']
     updated_nearby = False
     # If speed cams have not been updated or last update point is over 250m away
@@ -462,11 +465,14 @@ def update_speed_cams(longitude: float, latitude: float, speed_cams_info: dict, 
     #     logging.info(f"Using old list of nearby speed cam`eras as dist < 250m ({distance(speed_cams_info['last_nearby_cams_upd_loc'], Point(longitude, latitude))})")
     cam_range = get_camera_range(speed_kmh)
     shown_cam = speed_cams_info['relevant_speed_cam']
-    if shown_cam is not None:  # Braking shrinks the range, which must not drop a camera already on screen
+    if shown_cam is not None and not shown_cam['passed']:  # Braking shrinks the range, which must not drop a camera already on screen
         cam_range = max(cam_range, shown_cam['distance'] + cams_hold_margin)
     monitoring_cams = speed_camera_data.get_speed_cameras_in_range(longitude, latitude, cam_range, nearby_speed_cams)
-    relevant_speedcam = find_relevant_speedcam(location_history, monitoring_cams, cam_range)
-    relevant_speedcam = hold_speedcam(Point(longitude, latitude), shown_cam, relevant_speedcam)
+    # Roads leading to each camera decide, with the straight line method for cameras without them
+    relevant_speedcam = camera_alerts.update(
+        time.monotonic(), fix, track_heading(location_history), known_speed, monitoring_cams, cam_range, shown_cam,
+        lambda cams: find_relevant_speedcam(location_history, cams, cam_range),
+        lambda shown, found: hold_speedcam(Point(longitude, latitude), shown, found))
     logging.debug(f"[Cams]: Near: {len(nearby_speed_cams)} Monit: {len(monitoring_cams)} | Relevant: {relevant_speedcam}")
     return nearby_speed_cams, monitoring_cams, relevant_speedcam, Point(longitude, latitude) if updated_nearby is True else None
 
@@ -966,7 +972,8 @@ def esp32_data_sender():
             if speed_cams_info['relevant_speed_cam'] is not None:
                 for k in ["description", "street", "suburb", "location"]:
                     speed_cam_str += f"{k}={speed_cams_info['relevant_speed_cam']['properties'][k]};"
-                speed_cam_str += f"distance={speed_cams_info['relevant_speed_cam']['distance']}"
+                speed_cam_str += f"behind={int(speed_cams_info['relevant_speed_cam']['passed'])};"
+                speed_cam_str += f"distance={round(speed_cams_info['relevant_speed_cam']['distance'])}"
             speed_cam_str += "}"
 
             section = section_info  # The main loop may replace it while this frame is built
@@ -1036,6 +1043,7 @@ logging.info("Speed camera data set up")
 speed_zone_data = SpeedZoneData(speed_limit_grid_folder)
 logging.info("Speed zone data set up")
 section_control = SectionControl(speed_camera_data.speed_camera_data['features'], load_lengths(section_lengths_filename))
+camera_alerts = CameraAlerts(speed_camera_data.speed_camera_data['features'], load_paths(approach_paths_filename))
 
 if __name__ == "__main__":
     # Set up logging
@@ -1119,7 +1127,10 @@ if __name__ == "__main__":
                     if future_cams is None or future_cams.done():
                         logging.info("Fetching cams...")
                         current_speed = speed_history[-1][0] if speed_history else 0
-                        future_cams = executor.submit(update_speed_cams, gps_data['longitude'], gps_data['latitude'], copy.deepcopy(speed_cams_info), general_location_history.copy(), current_speed)
+                        # None when not current, as both keep their last value in a tunnel
+                        cam_fix = location_history[-1][:2] if location_history and time.time() - location_history[-1][2] < 1.5 else None
+                        cam_speed = current_speed * playback_multiplier if speed_history and time.time() - speed_history[-1][1] < 3 else None
+                        future_cams = executor.submit(update_speed_cams, gps_data['longitude'], gps_data['latitude'], copy.deepcopy(speed_cams_info), general_location_history.copy(), current_speed, cam_fix, cam_speed)
                     else:
                         logging.info("Not fetching cams as previous request has not been completed")
 

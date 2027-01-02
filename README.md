@@ -56,7 +56,7 @@ GIFs have no sound. The buzzer patterns are listed under [Buzzer patterns](#buzz
 - **Automatic speed limits** from the NZTA National Speed Limit Register (NSLR), including **variable, seasonal, temporary and school-zone** limits that depend on the date and time.
 - **Speed limit readout** in the status bar (`LIM: 50`), or amber `LIM: XX` when the limit is unknown.
 - **Average speed through section control** (average speed cameras), with the distance left to the end, including through tunnels.
-- **Speed camera warnings** with an on-screen popup showing the camera type, street, suburb and distance, plus a buzzer chime. The popup flashes red if you are also speeding.
+- **Speed camera warnings** that follow the roads leading to each camera, with an on-screen popup showing the camera type, street, suburb and road distance, `AHEAD` or `BEHIND`, plus a buzzer chime. The popup flashes red if you are also speeding.
 - **RPM gauge** (N1 style, shown as a percentage of max RPM with a red line).
 - **Fuel flow** in L/h, estimated from the mass airflow sensor.
 - **Hybrid battery state of charge** (OBD PID `015B`, answered by some hybrids).
@@ -131,7 +131,7 @@ When GPS is reliable (9+ satellites) the OBD speed query slows to once every 2 s
 | 8 | **Zone info** | Variable speeds, zone reason (e.g. School Zone), zone name and area |
 | 9 | **Warnings** | ECAM-style faults, sorted red then amber |
 | 10 | **Memos** | Status notes, sorted red, amber, then green |
-| 11 | **Speed camera popup** | Camera type, street, suburb and distance in metres; flashes when active |
+| 11 | **Speed camera popup** | Camera type, street, suburb, `AHEAD` or `BEHIND` and distance in metres; flashes when active |
 | 12 | **Debug line** | Uptime, RAM use and frames per second, in small text at the bottom right |
 
 Colours follow the Airbus convention: **red** is a critical fault, **amber** a caution, **green** normal or active, **cyan** an action or unit, and **white** static information.
@@ -273,6 +273,9 @@ CarHUD/
 │       ├── speedcams.py          # Speed camera lookup by radius
 │       ├── speedzones.py         # Speed zone lookup, selection and limit logic
 │       ├── sectioncontrol.py     # Average speed and distance left through section control
+│       ├── approach.py           # Which speed camera to show, using the roads leading to it
+│       ├── approach_paths.json   # Generated roads leading to each camera (not in git)
+│       ├── test_approach.py      # Simulated drives for approach.py
 │       ├── section_controls.json # Road length of each section control (see Data pipeline)
 │       ├── test_sectioncontrol.py # Simulated drives for sectioncontrol.py
 │       ├── grid/                 # Generated speed-zone grid (see Data pipeline)
@@ -290,6 +293,9 @@ CarHUD/
 │   ├── format_item.py            # Cleans and translates a raw camera record
 │   ├── formatted_to_geojson.py   # Converts formatted data into GeoJSON
 │   ├── section_controls.py       # Looks up the road length of each section control
+│   ├── approach_paths.py         # Finds the roads leading to each camera (OpenStreetMap)
+│   ├── test_approach_paths.py    # Made-up roads for approach_paths.py
+│   ├── run_all.py                # Runs every step after the download
 │   └── nz_speed_cameras.json
 └── speed zones/                  # Speed-limit data processing
     ├── compress_nslr.py          # Filter and simplify the NSLR dataset
@@ -423,6 +429,8 @@ scp data_processor/src/speedzones.py               <user>@<hostname>.local:~/Car
 scp data_processor/src/haversine.py                <user>@<hostname>.local:~/CarHUD/
 scp data_processor/src/sectioncontrol.py           <user>@<hostname>.local:~/CarHUD/
 scp data_processor/src/section_controls.json       <user>@<hostname>.local:~/CarHUD/
+scp data_processor/src/approach.py                 <user>@<hostname>.local:~/CarHUD/
+scp data_processor/src/approach_paths.json         <user>@<hostname>.local:~/CarHUD/
 scp data_processor/src/nz_speed_cameras_geojson.json <user>@<hostname>.local:~/CarHUD/
 scp -r data_processor/src/grid                     <user>@<hostname>.local:~/CarHUD/
 scp data_processor/requirements.txt                <user>@<hostname>.local:~/CarHUD/
@@ -709,22 +717,44 @@ Use `getdata_grid.py` to test lookups interactively. Enter `lat, lon` to query a
 
 Camera data comes from the community-maintained [Speed Camera Database (scdb.info)](https://www.scdb.info), one record per camera. Check its terms of use before redistributing the data.
 
-1. The raw records are cleaned by `format_item.py`, which translates the source's German field names into English (`ort` to `location`, `strasse` to `street`, `ortsteil` to `suburb`, and so on), converts status codes (Active, Empty, Destroyed) and builds a readable description from the type code and speed, for example *"Speed camera 50 km/h"* or *"Red light camera"*.
-2. `formatted_to_geojson.py` converts the formatted file (`{"cams": [...]}` with `lat` and `lng`) into a GeoJSON `FeatureCollection` of points.
-3. Save the result as `data_processor/src/nz_speed_cameras_geojson.json`.
+1. Download the camera records. The result must be `speed cameras/speed_cameras_all_formatted.json` (`{"cams": [...]}` with `lat` and `lng`). `format_item.py` cleans each raw record: it translates the source's German field names into English (`ort` to `location`, `strasse` to `street`, `ortsteil` to `suburb`, and so on), converts status codes (Active, Empty, Destroyed) and builds a readable description from the type code and speed, for example *"Speed camera 50 km/h"* or *"Red light camera"*.
+2. Run the rest of the pipeline (needs internet):
+
+   ```bash
+   cd "speed cameras"
+   python run_all.py
+   ```
+
+   It does the following, stopping at the first failure:
+   - `formatted_to_geojson.py` converts the records into a GeoJSON `FeatureCollection` of points, and the file is moved to `data_processor/src/nz_speed_cameras_geojson.json`;
+   - `section_controls.py` builds `section_controls.json` (see [Section control lengths](#section-control-lengths));
+   - `approach_paths.py` builds `approach_paths.json` (see [Approach roads](#approach-roads)).
+3. Copy the three JSON files to the SBC (see [4.1](#41-copy-the-files)) and restart the service.
 
 At runtime only `description`, `street`, `suburb` and `location` are used for display, so any dataset in that GeoJSON shape will work.
 
 ### Section control lengths
 
-The camera data has the position of each section control gate, but not the road distance between them. After the camera data changes, rebuild it (needs internet):
+The camera data has the position of each section control gate, but not the road distance between them. `run_all.py` rebuilds it, or on its own:
 
 ```bash
 cd "speed cameras"
 python section_controls.py
 ```
 
-This asks the public [OSRM](https://project-osrm.org/) server for the driving route through each entry, intermediate point and exit, and writes `data_processor/src/section_controls.json`. Road data is © OpenStreetMap contributors. Only camera coordinates are sent. Sections are recognised by the scdb.info naming: descriptions starting `Section control`, and exit IDs of `1` + entry ID + a three digit number.
+This asks the public [OSRM](https://project-osrm.org/) server for the driving route through each entry, intermediate point and exit, and writes `data_processor/src/section_controls.json`, with the direction of travel at every gate. Road data is © OpenStreetMap contributors. Only camera coordinates are sent. Sections are recognised by the scdb.info naming: descriptions starting `Section control`, and exit IDs of `1` + entry ID + a three digit number.
+
+### Approach roads
+
+`approach_paths.py` finds each camera's road in OpenStreetMap and walks back 1 km along it in each legal direction of travel, following forks that join without a sharp turn. The result, `data_processor/src/approach_paths.json`, is used offline on the SBC.
+
+- It prints the cameras it could not match confidently. Those use the straight line method.
+- Downloads are cached in `speed cameras/osm_cache/` by camera position, so a rerun only fetches new or moved cameras. `python run_all.py --refresh` (or `approach_paths.py --refresh`) fetches every road again.
+- A camera that has moved since the paths were built ignores them.
+- Section control gates only get the direction their section runs in.
+- The file is not committed, as the paths end at the camera positions.
+
+Road data is © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, available under the [ODbL](https://opendatacommons.org/licenses/odbl/). `approach_paths.json` is derived from it, so sharing that file is covered by the ODbL, not the MIT licence.
 
 ---
 
@@ -787,7 +817,7 @@ The SBC sends plain-text frames every 100 ms, with comma-separated `KEY:VALUE` p
 | `LIM` | Current speed limit |
 | `VARY` | Speeds that apply to a variable zone, separated by `/` |
 | `CATEGORY`, `ZONEREASON`, `ZONENAME`, `ZONEAREA` | Zone metadata |
-| `SPEEDCAM` | `{description=..;street=..;suburb=..;location=..;distance=..}` for the relevant camera |
+| `SPEEDCAM` | `{description=..;street=..;suburb=..;location=..;behind=0/1;distance=..}` for the relevant camera. `distance` is meters to go, or meters past when `behind=1` |
 | `SEC` | In a section control (0/1) |
 | `SECAVG` | Average speed since the section entry (km/h) |
 | `SECREM` | Distance left to the section exit (m) |
@@ -832,7 +862,7 @@ Apostrophes are stripped and macrons (ā, ē, ī, ō, ū) are replaced with plai
 
 | Event | Pattern |
 |---|---|
-| New speed camera ahead | 1750 Hz, 1000 Hz, 1750 Hz, 1000 Hz (250 ms each) |
+| Speed camera ahead whose description, street or suburb differs from the one on screen | 1750 Hz, 1000 Hz, 1750 Hz, 1000 Hz (250 ms each) |
 | Red overspeed (over 60 km/h) | Three 1750 Hz beeps (200 ms) |
 
 ---
@@ -858,9 +888,16 @@ The zone is looked up again every 5 s, and immediately when the car leaves the c
 
 1. Cameras within **1500 m** are cached and only refreshed after moving more than 250 m.
 2. Cameras within the **alert range** are monitored. The range is the distance covered in **20 s** at the current speed, at least **350 m** and at most **800 m** (350 m up to 63 km/h, 556 m at 100 km/h). A camera already on screen stays monitored when you slow down.
-3. The recent track (last 16 points, with a minimum spacing of 2 m) is fitted with a line using SVD, then extended to 100 m past the alert range ahead and 50 m behind.
-4. The nearest monitored camera within **75 m** of that line is the "relevant" one. Cameras further than that to the side do not trigger, and neither do cameras more than 25 m behind the car. Cameras for the opposite direction on the same road do.
-5. Once shown, a camera is kept through bends for up to **15 s**, as long as the car is still getting closer to it and no nearer camera is on the line.
+3. A camera with [approach roads](#approach-roads) is relevant when the car is within **25 m** of one of its paths, heading within **45°** of it towards the camera (measured over the last 12 m travelled), and the distance left along the path is within the alert range. Once shown, the limits loosen to **40 m** and **70°** so GPS jitter does not close the popup.
+4. A camera without paths uses the straight line method: the recent track (last 16 points, with a minimum spacing of 2 m) is fitted with a line using SVD, extended to 100 m past the alert range ahead, and the nearest camera within **75 m** of it is chosen. Once shown, it is kept through bends for up to **15 s** while the car is still getting closer.
+5. The nearest relevant camera by distance is shown.
+6. A camera is **passed** when the car has come within **30 m** of it and gone beyond. The popup then shows `BEHIND` and closes after **125 m**, counted from the speed. A new camera ahead replaces it sooner.
+7. Turning off before the camera closes the popup.
+8. When GPS is lost (a tunnel), a shown camera is counted down and past using the speed. With no speed for 5 s as well, the popup closes.
+
+A parallel road within 25 m running the same way cannot be told apart.
+
+Test it with `python test_approach.py` in `data_processor/src`, and `python test_approach_paths.py` in `speed cameras`.
 
 ### Section control
 
@@ -1010,6 +1047,7 @@ CarHUD is a driver aid and a hobby project, **not** a certified instrument.
 - Typeface: **MS33558**, version `MS33558ver0.1.ttf`, by Derek Higgs and Hsssonic, adapted from the United States Department of Defense MS33558 standard. Free to use. Source: [DCS World forum thread](https://forum.dcs.world/topic/266630-ms33558-font/). See also [Why the MS33558 font?](#why-the-ms33558-font).
 - Speed limit data: NZ Transport Agency Waka Kotahi, National Speed Limit Register.
 - Speed camera data: [Speed Camera Database (scdb.info)](https://www.scdb.info).
+- Road data for section controls and camera approach roads: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, [ODbL](https://opendatacommons.org/licenses/odbl/).
 - GPS dev board documentation: [robu.in PDF](https://robu.in/wp-content/uploads/2022/06/GPS-NEO-8M-Satellite-Positioning-Module.pdf).
 - GPS chip: [u-blox NEO-M8 (FW3) data sheet](https://content.u-blox.com/sites/default/files/NEO-M8-FW3_DataSheet_UBX-15031086.pdf).
 - Libraries: [TFT_eSPI](https://github.com/Bodmer/TFT_eSPI), [python-OBD](https://github.com/brendan-w/python-OBD), [pynmea2](https://github.com/Knio/pynmea2), [Shapely](https://github.com/shapely/shapely), [pyserial](https://github.com/pyserial/pyserial), NumPy.

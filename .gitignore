@@ -19,3 +19,7 @@
 /speed zones/output.geojson
 /speed zones/raw_nslr.json
 /speed zones/compressed_nslr.json
+
+# Speed camera approach paths (positions from scdb.info, roads from OpenStreetMap)
+/data_processor/src/approach_paths.json
+/speed cameras/osm_cache/

@@ -101,6 +101,11 @@ bool speedcamColourToggleState = false;
 float speedCamDistance = -1;
 float displayed_speedCamDistance = -1;
 
+bool speedCamBehind = false;  // Passed, and speedCamDistance counts the meters since
+bool displayed_speedCamBehind = false;
+
+String beeped_speedCam = "";  // Camera on screen, as far as the buzzer is concerned
+
 boolean rerender_speedcam_popup = false;
 
 String speed_source = "NIL"; // W: weighted, G: gps raw, C: car obd
@@ -925,7 +930,7 @@ class SpeedCamPopup {
         }
 
         if (force || (speedcamPopupVisible && 
-            (displayed_speedCam_str != speedCam_str || displayed_speedCamDistance != speedCamDistance))) {
+            (displayed_speedCam_str != speedCam_str || displayed_speedCamDistance != speedCamDistance || displayed_speedCamBehind != speedCamBehind))) {
             // Serial.println("Speed cam popup updated: " + speedCam_str);
 
             uint16_t backgroundColor = (speedcamAlertMode && speedcamColourToggleState) ? DARK_RED : TFT_BLACK;
@@ -966,12 +971,17 @@ class SpeedCamPopup {
             speedcam_popup.setTextDatum(BR_DATUM);
             speedcam_popup.drawString("m", speedcam_disp_w - 16, speedcam_disp_h - 16);
             speedcam_popup.loadFont(PFDFont25);
-            speedcam_popup.drawString(String(int(speedCamDistance)), speedcam_disp_w - 18 - 15, speedcam_disp_h - 14);
+            String distance_str = String(int(speedCamDistance));
+            speedcam_popup.drawString(distance_str, speedcam_disp_w - 18 - 15, speedcam_disp_h - 14);
+            int distance_w = speedcam_popup.textWidth(distance_str);
+            speedcam_popup.loadFont(ECAMFont20);
+            speedcam_popup.drawString(speedCamBehind ? "BEHIND" : "AHEAD", speedcam_disp_w - 18 - 15 - distance_w - 8, speedcam_disp_h - 16);
             
             speedcam_popup.pushSprite(speedcam_disp_x, speedcam_disp_y, TFT_TRANSPARENT);
         }
         displayed_speedCam_str = speedCam_str;
         displayed_speedCamDistance = speedCamDistance;
+        displayed_speedCamBehind = speedCamBehind;
     }
 
     void clear() {
@@ -1099,6 +1109,7 @@ void parseSpeedCam(String value) {
     speedCamStreet = "";
     speedCamSuburb = "";
     speedCamLocation = "";
+    speedCamBehind = false;
     
     value = value.substring(1, value.length() - 1);
     
@@ -1118,6 +1129,7 @@ void parseSpeedCam(String value) {
             else if (camKey == "suburb") speedCamSuburb = camVal;
             else if (camKey == "location") speedCamLocation = camVal;
             else if (camKey == "distance") speedCamDistance = camVal.toFloat();
+            else if (camKey == "behind") speedCamBehind = camVal == "1";
         }
 
         if (sep == -1) break;
@@ -1407,9 +1419,15 @@ void loop() {
         }
 
 
-        // A jump in distance is the next camera, which can have the same text as the one just passed
-        if (speedCam_str != "" && (displayed_speedCam_str != speedCam_str || speedCamDistance > displayed_speedCamDistance + 50)) {
-            startBuzzerPattern(speedCamBzPattern, sizeof(speedCamBzPattern) / sizeof(BuzzerStep));
+        // Beeps for a camera ahead with a different description, street or suburb to the one on screen
+        if (speedCam_str == "") {
+            beeped_speedCam = "";
+        } else {
+            String speedCam_name = speedCamDescription + "|" + speedCamStreet + "|" + speedCamSuburb;
+            if (!speedCamBehind && speedCam_name != beeped_speedCam) {
+                startBuzzerPattern(speedCamBzPattern, sizeof(speedCamBzPattern) / sizeof(BuzzerStep));
+            }
+            beeped_speedCam = speedCam_name;
         }
 
         handleBuzzer();
