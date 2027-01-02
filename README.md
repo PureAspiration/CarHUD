@@ -868,8 +868,8 @@ The zone is looked up again every 5 s, and immediately when the car leaves the c
 2. Distance travelled is the speed integrated over time. The speed comes from GPS, or from OBD when GPS is weak or lost, so tunnels are counted.
 3. If GPS is lost up to **500 m** before an entry (a tunnel mouth), the entry is reached by counting distance from the last fix.
 4. Distance left is the road length minus the distance travelled. The average is the distance travelled over the time since entry.
-5. The section ends on passing the exit camera, on travelling past its length (150 m + 3% margin), or when the exit can no longer be reached in the distance left (you turned off).
-6. Without any speed for more than 5 s (a tunnel with no OBD), both values show `XX`.
+5. The section ends on passing the exit camera, on travelling past its length (150 m + 3% margin), or when the exit can no longer be reached in the distance left (you turned off). If GPS is slow to return after a tunnel, an exit up to 300 m behind still ends it.
+6. Without any speed for more than 5 s (a tunnel with no OBD), both values show `XX`. The average stays `XX` until the section ends. Distance left comes back with GPS, as the straight line to the exit.
 
 Test it with `python test_sectioncontrol.py` in `data_processor/src`.
 

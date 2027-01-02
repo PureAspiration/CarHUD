@@ -12,7 +12,8 @@ from haversine import haversine
 GATE_RADIUS = 60  # meters from an entry or exit camera that still counts as passing it
 GATE_HEADING_TOLERANCE = 60  # degrees between the car and the section's start heading
 COAST_REACH = 500  # meters before an entry that GPS may be lost (tunnel mouth) and the entry still be found
-SPEED_GAP = 5  # seconds without a speed before the average is shown as unknown
+EXIT_REACH = 300  # meters past an exit that a late GPS fix (after a tunnel) still ends the section
+SPEED_GAP = 5  # seconds without a speed after which the distance travelled is no longer known
 
 
 def bearing(lat1, lon1, lat2, lon2):
@@ -79,6 +80,9 @@ class SectionControl:
         self.travelled = 0
         self.counted_time = None  # Up to when speed has been added to the distances
         self.coasting = None  # [section, meters to its entry] when GPS was lost just before one
+        self.had_fix = False
+        self.distance_lost = False  # Speed was missing too long, so GPS has to say where the car is
+        self.average_lost = False  # Same cause, lasts until the end of the section
 
     def update(self, now: float, fix, speed_kmh):
         """
@@ -88,9 +92,15 @@ class SectionControl:
         :return: None outside a section, otherwise entry_id, average (km/h) and remaining (m). The last two are None if unknown
         """
         if speed_kmh is not None:
-            # A short gap is covered by the speed at its end
-            step = speed_kmh / 3.6 * (now - self.counted_time) if self.counted_time is not None else 0
+            # A short gap is covered by the speed at its end, a long one cannot be
+            gap = now - self.counted_time if self.counted_time is not None else 0
+            step = speed_kmh / 3.6 * gap
             self.counted_time = now
+            if gap > SPEED_GAP:
+                step = 0
+                self.coasting = None
+                if self.active:
+                    self.distance_lost = self.average_lost = True
             if self.active:
                 self.travelled += step
             if self.coasting:
@@ -100,18 +110,21 @@ class SectionControl:
 
         if fix is not None:
             self._use_fix(now, fix, speed_kmh)
-        elif self.track:
+        elif self.had_fix:
             self._coast_towards_entry()
-            self.track.clear()
+        self.had_fix = fix is not None
 
         section = self.active
         if section is None:
             return None
         length = section["length"]
-        left = max(length - self.travelled, 0)
         crow = meters(fix, section["exit"]) if fix is not None else 0
+        if self.distance_lost and fix is not None:
+            self.travelled = max(length - crow, 0)  # Straight line, the best there is
+            self.distance_lost = False
+        left = max(length - self.travelled, 0)
         # Missed the exit, or can no longer reach it within the road distance left (turned off or turned back)
-        if self.travelled > length + 150 + 0.03 * length or crow > left + 300 + 0.05 * length:
+        if self.travelled > length + self._margin(section) or crow > left + 300 + 0.05 * length:
             self.active = None
             return None
 
@@ -119,13 +132,19 @@ class SectionControl:
         elapsed = (self.counted_time or now) - self.start_time
         return {
             "entry_id": section["entry_id"],
-            "average": self.travelled / elapsed * 3.6 if speed_known and elapsed >= 2 else None,
-            "remaining": max(left, crow) if speed_known or fix is not None else None,
+            "average": self.travelled / elapsed * 3.6 if speed_known and not self.average_lost and elapsed >= 2 else None,
+            "remaining": max(left, crow) if fix is not None or (speed_known and not self.distance_lost) else None,
         }
+
+    @staticmethod
+    def _margin(section):
+        """How far out the counted distance may be"""
+        return 150 + 0.03 * section["length"]
 
     def _start(self, section, now, travelled, speed_kmh):
         self.active = section
         self.coasting = None
+        self.distance_lost = self.average_lost = False
         self.travelled = travelled
         self.start_time = now - (travelled / (speed_kmh / 3.6) if speed_kmh and speed_kmh > 1 else 0)
         self.counted_time = now
@@ -155,8 +174,12 @@ class SectionControl:
             return
 
         # The exit goes first, as the next section can start at the same spot
-        if self.active and self.travelled > self.active["length"] / 2:
-            if meters(fix, self.active["exit"]) < GATE_RADIUS and self._offset(fix, self.active["exit"], heading)[0] >= 0:
+        section = self.active
+        if section and self.travelled > section["length"] / 2:
+            # Near the full length the exit may be well behind, if GPS was slow to return after a tunnel
+            near_end = self.travelled >= section["length"] - self._margin(section)
+            reach = EXIT_REACH if near_end else GATE_RADIUS
+            if meters(fix, section["exit"]) < reach and self._offset(fix, section["exit"], heading)[0] >= 0:
                 self.active = None
 
         for section in self._entries_ahead(heading):

@@ -107,6 +107,27 @@ def test_no_speed_in_tunnel_makes_average_unknown():
     assert deep["average"] is None and deep["remaining"] is None, deep
 
 
+def test_gps_back_past_the_exit_ends_the_section():
+    # A receiver takes a while after a tunnel, and the exit camera can be close to the portal
+    results, _ = drive(SectionControl(cameras[:2], lengths), -300, 2400, no_gps=[(200, 2200)])
+    assert at(results, 1900) is not None
+    assert at(results, 2230) is None
+    remaining = [result["remaining"] for _, result in results if result]
+    assert all(later <= earlier + 1 for earlier, later in zip(remaining, remaining[1:])), "distance left went up"
+
+
+def test_long_speed_gap_is_not_filled():
+    # Crawls through the tunnel without OBD, then leaves at normal speed
+    control = SectionControl(cameras, lengths)
+    gap = [(200, 1700)]
+    first, t = drive(control, -300, 200)
+    crawl, t = drive(control, 200, 1700, speed_kmh=30, no_gps=gap, no_speed=gap, t=t)
+    after, _ = drive(control, 1700, 1900, t=t)
+    result = at(after, 1850)
+    assert result["average"] is None, result
+    assert abs(result["remaining"] - 150) < 30, result
+
+
 def test_short_speed_gap_is_filled():
     results, _ = drive(SectionControl(cameras, lengths), -300, 1900, no_speed=[(500, 540)])
     assert abs(at(results, 1000)["average"] - 72) < 2
