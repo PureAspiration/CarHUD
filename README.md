@@ -774,10 +774,30 @@ All tunables are constants near the top of `main.py`. The serial ports are picke
 | `cams_active_upd_freq` | 0.5 s | Camera check rate when a camera is in range |
 | `cams_warning_time` | 20 s | Warning time: the alert range is the distance covered in this time at the current speed |
 | `cams_min_range` / `cams_max_range` | 350 m / 800 m | Limits on the alert range |
-| `cams_hold_time` | 15 s | How long a shown camera is kept after a bend takes it off the direction line |
+| `cams_hold_time` | 15 s | Straight line method only: how long a shown camera is kept after a bend takes it off the direction line |
+| `section_lengths_filename` / `approach_paths_filename` | `section_controls.json` / `approach_paths.json` | Generated data files (see [Data pipeline](#data-pipeline)) |
 | `wifi_check_freq` | 10 s | Connectivity check |
 | `playback_multiplier` | 1 | Testing only: scales speed to replay recorded drives. Used to fake the speed in the overspeed photo and GIF |
 | `speed_prediction_minimum_difference` | 2 km/h | Smaller predicted changes are suppressed |
+
+Speed camera tunables in `approach.py`:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `MATCH_DISTANCE` / `MATCH_HEADING` | 25 m / 45° | How close to a path, and how closely heading along it, the car must be to pick up a camera |
+| `KEEP_DISTANCE` / `KEEP_HEADING` | 40 m / 70° | Looser limits for the camera already shown |
+| `PASS_RADIUS` | 30 m | How close the car must come to a camera to count as passing it |
+| `PASSED_DISTANCE` | 125 m | How far past a camera the popup closes |
+| `SPEED_GAP` | 5 s | Without a speed for this long, a popup that relies on it closes |
+
+Section control tunables in `sectioncontrol.py`:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `GATE_RADIUS` / `GATE_HEADING_TOLERANCE` | 60 m / 60° | How close to an entry or exit camera, and heading which way, counts as passing it |
+| `COAST_REACH` | 500 m | GPS may be lost this far before an entry and the section still starts |
+| `EXIT_REACH` | 300 m | A late GPS fix this far past an exit still ends the section |
+| `SPEED_GAP` | 5 s | Without a speed for this long, the average is unknown |
 
 Firmware tunables in `esp_controller/src/main.cpp`:
 
@@ -824,7 +844,7 @@ The SBC sends plain-text frames every 100 ms, with comma-separated `KEY:VALUE` p
 
 Apostrophes are stripped and macrons (ā, ē, ī, ō, ū) are replaced with plain vowels, since the display fonts do not contain them. In zone reasons, names and areas, `,` and `;` become ` /` (a comma would end the value), `&` becomes `+`, `–` becomes `-` and `#` is removed.
 
-**Staleness rules on the ESP32.** Values are shown as amber `XX` when their last update is older than the frame timestamp by more than: speed 1.5 s, RPM and fuel flow 3 s, battery 10 s. If no frame arrives for 3 s, a `DATA CONN FAIL` warning appears and speed, RPM, fuel flow and battery are all marked `XX`, and any speed camera popup is closed.
+**Staleness rules on the ESP32.** Values are shown as amber `XX` when their last update is older than the frame timestamp by more than: speed 1.5 s, RPM and fuel flow 3 s, battery 10 s. If no frame arrives for 3 s, a `DATA CONN FAIL` warning appears and speed, speed limit, RPM, fuel flow and battery are all marked `XX`, any speed camera popup is closed, and the section control memos are removed.
 
 ---
 
@@ -880,7 +900,7 @@ Apostrophes are stripped and macrons (ā, ē, ī, ō, ū) are replaced with plai
 5. Within a size group, prefer **Temporary, then Seasonal, then Variable, then Permanent**.
 6. For **variable** school zones, the lower limit applies on weekdays between 08:30 to 09:15 and 14:30 to 15:30. The zone reason is shown as "School Zone", or "School Zone (Active)" while the lower limit applies.
 
-If no zone is found, the limit and zone details are cleared: the SBC sends `LIM:-1`, and the display shows "No Location Data" with a limit of 100 km/h.
+If no zone is found, the limit and zone details are cleared: the SBC sends `LIM:-1`, and the display shows "No Location Data" and `LIM: XX`. The overspeed strip and warning then assume 100 km/h.
 
 The zone is looked up again every 5 s, and immediately when the car leaves the current zone's shape. While the car is still inside that shape, only zones that contain the point can replace it, so a neighbouring zone within 10 m does not take over.
 
@@ -1026,6 +1046,7 @@ The font is converted into TFT_eSPI smooth-font arrays in `AirbusDisplayNumbersF
 - Hybrid state of charge relies on OBD PID `5B`, which only some hybrids answer, and the RPM limits are tuned to one engine. See [Vehicle compatibility](#vehicle-compatibility).
 - The first Bluetooth connection depends on the adapter. Some adapters need a different RFCOMM channel.
 - Speed camera data is community sourced, so it may be incomplete or out of date.
+- Camera approach roads and section control lengths are only as good as OpenStreetMap. A parallel road within 25 m running the same way as a camera road cannot be told apart.
 - A GPS simulator hook (`gps_sim_receiver`, TCP port 12543) exists in the code for replaying drives, along with a `playback_multiplier` for testing.
 
 ---
