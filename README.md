@@ -128,7 +128,7 @@ When GPS is reliable (9+ satellites) the OBD speed query slows to once every 2 s
 | 5 | **N1 gauge** | RPM as a percentage of max (4800 RPM), with a red line at 4000 RPM |
 | 6 | **F.F** | Fuel flow in L/h |
 | 7 | **CHRG** | Hybrid battery charge in % |
-| 8 | **Zone info** | Variable speeds, zone reason (e.g. School Zone), zone name and area |
+| 8 | **Zone info** | Zone reason (e.g. School Zone), zone name, area and variable speeds. A zone name too long to fit is cut short with `...` |
 | 9 | **Warnings** | ECAM-style faults, sorted red then amber |
 | 10 | **Memos** | Status notes, sorted red, amber, then green |
 | 11 | **Speed camera popup** | Camera type, street, suburb, `AHEAD` or `BEHIND` and distance in metres; flashes when active |

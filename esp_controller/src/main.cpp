@@ -246,6 +246,24 @@ std::vector<String> wrapTextLines(TFT_eSprite& sprite, const String& text, int m
 }
 
 
+// Draws the location lines, or only measures them, and returns how far down they reach
+int layoutLocation(TFT_eSprite& sprite, const String (&rawLines)[4], bool draw) {
+    int y = 0;
+    int bottom = 0;
+    for (const String& rawLine : rawLines) {
+        if (rawLine.length() == 0) continue;  // Skip empty strings
+        std::vector<String> wrapped = wrapTextLines(sprite, rawLine, sprite.width());
+        for (size_t j = 0; j < wrapped.size(); j++) {
+            if (draw) sprite.drawString(wrapped[j], 0, y);
+            bottom = y + sprite.fontHeight();
+            // 21px after the last line of a raw line, 17px between its wrapped lines
+            y += j == wrapped.size() - 1 ? 21 : 17;
+        }
+    }
+    return bottom;
+}
+
+
 class SpeedBar {
     private:
     int spd_ind_h = 40;
@@ -714,30 +732,22 @@ class EngineInstruments {
             if (zoneReason == "" && zoneName == "" && zoneArea == "") {
                 location_disp.drawString("No Location Data", 0, 40);
             } else {
-                int y = 0;
                 String zoneNameLower = zoneName;
                 zoneNameLower.toLowerCase();
                 String zoneAreaLower = zoneArea;
                 zoneAreaLower.toLowerCase();
                 String line4 = zoneNameLower.indexOf(zoneAreaLower) >= 0 ? "" : zoneArea;
                 
-                String rawLines[] = { vary, zoneReason, zoneName, line4 };
-                int numLines = sizeof(rawLines) / sizeof(rawLines[0]);
-                for (int i = 0; i < numLines; i++) {
-                    if (rawLines[i].length() > 0) {  // Skip empty strings
-                        std::vector<String> wrapped = wrapTextLines(location_disp, rawLines[i], location_disp.width());
-                        for (size_t j = 0; j < wrapped.size(); j++) {
-                            location_disp.drawString(wrapped[j], 0, y);
-                            if (j == wrapped.size() - 1) {
-                                // Last line of this raw line: apply 20px gap
-                                y += 21;
-                            } else {
-                                // Wrapped lines within the same raw line: apply 16px gap
-                                y += 17;
-                            }
-                        }
-                    }
+                String rawLines[] = { zoneReason, zoneName, line4, vary };
+
+                // Too tall for the sprite: cut the zone name short until everything fits
+                String shortName = zoneName;
+                while (layoutLocation(location_disp, rawLines, false) > location_disp.height() && shortName.length() > 0) {
+                    shortName.remove(shortName.length() - 1);
+                    shortName.trim();
+                    rawLines[1] = shortName + "...";
                 }
+                layoutLocation(location_disp, rawLines, true);
             }
             
             location_disp.pushSprite(push_loc_x, push_loc_y, TFT_TRANSPARENT);
