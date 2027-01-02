@@ -75,6 +75,42 @@ def test_road_turning_a_corner_is_followed():
     assert (-800, 0) in [p for path in built(camera(3, 150), ways) for p in path]
 
 
+def test_road_starting_at_a_junction_is_approached_from_both_arms():
+    # Everyone turns into this road, so leaving out the sharp turns would leave almost no warning
+    ways = [way(1, [(0, 0), (0, 600)], name="Test Road"), way(2, [(-800, 0), (0, 0), (800, 0)], name="Cross Road")]
+    ends = [path[0] for path in built(camera(3, 50), ways)]
+    assert (-800, 0) in ends and (800, 0) in ends, ends
+
+
+def test_roundabout_is_followed_straight_through():
+    # Clockwise ring. Every arm meets it at a sharp angle
+    ring = [(0, 20), (14, 14), (20, 0), (14, -14), (0, -20), (-14, -14), (-20, 0), (-14, 14), (0, 20)]
+    ways = [way(1, [(0, 20), (0, 600)], name="Test Road"), way(2, [(0, -800), (0, -20)], name="Test Road"),
+            way(3, [(20, 0), (800, 0)], name="Cross Road"), way(4, [(-800, 0), (-20, 0)], name="Cross Road"),
+            way(5, ring, junction="roundabout", name="Circle")]
+    paths = built(camera(3, 120), ways)
+    assert (0, -800) in [path[0] for path in paths], starts(paths)
+    assert not any(abs(x) > 100 for path in paths for x, _ in path), "side arm followed"
+
+
+def test_split_road_end_does_not_turn_back_on_itself():
+    ways = [way(1, [(0, 100), (0, 600)], name="Test Road"),
+            way(2, [(0, 0), (-8, 40), (0, 100)], name="Test Road", oneway="yes"),
+            way(3, [(0, 100), (8, 40), (0, 0)], name="Test Road", oneway="yes"),
+            way(4, [(-800, 0), (0, 0), (800, 0)], name="Cross Road")]
+    ends = [path[0] for path in built(camera(3, 150), ways)]
+    assert (-800, 0) in ends and (800, 0) in ends, ends
+
+
+def test_road_starting_at_a_roundabout_is_approached_from_every_arm():
+    ring = [(0, 20), (14, 14), (20, 0), (14, -14), (0, -20), (-14, -14), (-20, 0), (-14, 14), (0, 20)]
+    ways = [way(1, [(0, 20), (0, 600)], name="Test Road"),
+            way(3, [(20, 0), (800, 0)], name="Cross Road"), way(4, [(-800, 0), (-20, 0)], name="Cross Road"),
+            way(5, ring, junction="roundabout")]
+    ends = [path[0] for path in built(camera(3, 120), ways)]
+    assert (800, 0) in ends and (-800, 0) in ends, ends
+
+
 def test_named_road_beats_a_closer_one():
     ways = [way(1, ROAD, name="Test Road"), way(2, [(9, 50), (9, 150)], "service")]
     assert starts(built(camera(8, 100), ways)) == [(0, -900), (0, 1100)]

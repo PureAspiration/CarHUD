@@ -30,6 +30,8 @@ NAMED_REACH = 30  # meters from the camera to the road named like its street
 CARRIAGEWAY_REACH = 40  # meters to the other carriageway of a divided road
 UNNAMED_REACH = 10  # meters, when no road has the camera's street name
 SHARP_TURN = 45  # degrees, a road joining at more than this at a junction does not lead to the camera
+U_TURN = 135  # degrees, turning back along the other half of a road
+MIN_PATH = 350  # meters, the shortest warning range. Sharp turns are followed rather than end a path before this
 MAX_BRANCHES = 40  # per direction
 
 ROAD_TYPES = ("motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential",
@@ -165,28 +167,71 @@ def upstream_line(roads, node, previous, way):
     return line
 
 
-def leads_in(roads, node, previous, way, downstream_way, ahead, options):
-    """Whether traffic on the way from previous continues into the road towards the camera"""
+def is_roundabout(way):
+    return way["tags"].get("junction") in ("roundabout", "circular")
+
+
+def incoming_heading(roads, node, previous, way):
+    return bearing(*point_along(upstream_line(roads, node, previous, way), 20), *roads.position[node])
+
+
+def goes_through(way, turn, name):
+    """Whether an arm into a roundabout carries on to the road left on the far side"""
+    return turn < SHARP_TURN or (turn < U_TURN and name is not None and way["tags"].get("name") == name)
+
+
+def arms(roads, node):
+    """(ring node, previous, way) for every road leading onto the roundabout at this node"""
+    ring, queue, found = {node}, [node], []
+    while queue:
+        here = queue.pop()
+        for previous, way in roads.incoming.get(here, []):
+            if not is_roundabout(way):
+                found.append((here, previous, way))
+        for other in roads.neighbours[here]:
+            joined = any(w for n, w in roads.incoming.get(here, []) if n == other and is_roundabout(w)) or \
+                any(w for n, w in roads.incoming.get(other, []) if n == here and is_roundabout(w))
+            if joined and other not in ring:
+                ring.add(other)
+                queue.append(other)
+    return found
+
+
+def leads_in(roads, node, previous, way, downstream_way, ahead, options, beyond):
+    """Whether traffic on the way from previous continues into the road towards the camera.
+
+    beyond is (name, heading, every arm counts) of the road left after a roundabout, while walking round one.
+    """
     if way["tags"]["highway"] == "service" and downstream_way["tags"]["highway"] != "service":
         return False
+    if beyond:  # On a roundabout an arm counts if going through it would lead to the camera
+        if is_roundabout(way):
+            return True
+        name, heading, every_arm = beyond
+        turn = angle_between(incoming_heading(roads, node, previous, way), heading)
+        if every_arm:
+            return turn < U_TURN
+        return goes_through(way, turn, name)
     if len(roads.neighbours[node]) < 3:  # Not a junction, so a bend is just the road
         return True
+    turn = angle_between(incoming_heading(roads, node, previous, way), ahead)
+    if turn > U_TURN:  # Back along the other half of the same road
+        return False
     if way["id"] == downstream_way["id"] and node not in (way["nodes"][0], way["nodes"][-1]):
         return True
     name = way["tags"].get("name")
     if name and name == downstream_way["tags"].get("name") and sum(w["tags"].get("name") == name for _, w in options) == 1:
         return True  # The same road turning a corner
-    incoming = bearing(*point_along(upstream_line(roads, node, previous, way), 20), *roads.position[node])
-    return angle_between(incoming, ahead) < SHARP_TURN
+    return turn < SHARP_TURN
 
 
 def walk_back(roads, start, end, way, point):
     """Every path of up to MAX_PATH meters leading to the point on the edge from start to end"""
     paths, visited = [], {start, end}
-    # (points from the camera backwards, length, node at the last point, node after it, way used)
-    stack = [([point, roads.position[start]], meters(point, roads.position[start]), start, end, way)]
+    # (points from the camera backwards, length, node at the last point, node after it, way used, road past a roundabout)
+    stack = [([point, roads.position[start]], meters(point, roads.position[start]), start, end, way, None)]
     while stack and len(paths) < MAX_BRANCHES:
-        points, length, node, after, downstream_way = stack.pop()
+        points, length, node, after, downstream_way, beyond = stack.pop()
         if length >= MAX_PATH:
             over = length - MAX_PATH
             cut = point_along([points[-1], points[-2]], over)
@@ -194,14 +239,26 @@ def walk_back(roads, start, end, way, point):
             continue
         ahead = bearing(*roads.position[node], *point_along(points[::-1], 20))
         options = [(previous, w) for previous, w in roads.incoming.get(node, []) if previous != after]
-        kept = [(previous, w) for previous, w in options if leads_in(roads, node, previous, w, downstream_way, ahead, options)]
+        if not is_roundabout(downstream_way) and any(is_roundabout(w) for _, w in options):
+            name = downstream_way["tags"].get("name")  # About to walk onto a roundabout
+            # If no arm carries through, the road starts at the roundabout
+            every_arm = length < MIN_PATH and not any(
+                goes_through(w, angle_between(incoming_heading(roads, n, previous, w), ahead), name)
+                for n, previous, w in arms(roads, node))
+            beyond = (name, ahead, every_arm)
+        kept = [(previous, w) for previous, w in options
+                if leads_in(roads, node, previous, w, downstream_way, ahead, options, beyond)]
+        if not kept and length < MIN_PATH:  # The road starts at this junction, so everyone turns into it
+            kept = [(previous, w) for previous, w in options if w["tags"]["highway"] != "service"
+                    and angle_between(incoming_heading(roads, node, previous, w), ahead) < U_TURN]
         for previous, w in kept:
             extended = points + [roads.position[previous]]
             if previous in visited:  # Joins a branch already walked
                 paths.append(extended[::-1])
                 continue
             visited.add(previous)
-            stack.append((extended, length + meters(roads.position[node], roads.position[previous]), previous, node, w))
+            stack.append((extended, length + meters(roads.position[node], roads.position[previous]), previous, node, w,
+                          beyond if is_roundabout(w) else None))
         if not kept:
             paths.append(points[::-1])
     return paths

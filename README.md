@@ -746,7 +746,7 @@ This asks the public [OSRM](https://project-osrm.org/) server for the driving ro
 
 ### Approach roads
 
-`approach_paths.py` finds each camera's road in OpenStreetMap and walks back 1 km along it in each legal direction of travel, following forks that join without a sharp turn. The result, `data_processor/src/approach_paths.json`, is used offline on the SBC.
+`approach_paths.py` finds each camera's road in OpenStreetMap and walks back 1 km along it in each legal direction of travel, following forks that join without a sharp turn. A roundabout is followed straight through. Where the road starts at a junction or roundabout, so that every way onto it is a turn, every arm is followed, which can briefly warn a car passing straight by. The result, `data_processor/src/approach_paths.json`, is used offline on the SBC.
 
 - It prints the cameras it could not match confidently. Those use the straight line method.
 - Downloads are cached in `speed cameras/osm_cache/` by camera position, so a rerun only fetches new or moved cameras. `python run_all.py --refresh` (or `approach_paths.py --refresh`) fetches every road again.
